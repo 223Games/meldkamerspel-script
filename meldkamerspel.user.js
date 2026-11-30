@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.18.2
+// @version      7.19.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -682,6 +682,13 @@
     fire_extinguisher_robot: { label: 'BMH-BRB', caption: /^(BMH-BRB|DB-BRB)$/i, typeIds: ['159'], missing: /Blusrobot|\bBMH-BRB\b|\bDB-BRB\b/i, withTypeIds: ['157'], extension: true },
     // Blusboot (berth = building type 28). Vehicle type ids unknown until a berth is built: matched on name.
     fire_boat: { label: 'Blusboot', caption: /^(BRV|BB)\b|blusboot|brandweerboot|vaartuig/i, missing: /Blusboot|Brandweerboot|Brandweervaartuig/i, extension: true },
+    // Requirement keys of einsaetze.json that many fire missions ask for (checked against the game's shop, Nov 2026).
+    // `extension: true`: not owned = logged as missed for the plan, not a silent gap.
+    spokesman: { label: 'DA-VL', caption: /^DA-VL$/i, typeIds: ['56'], missing: /Voorlicht|Persvoorlicht|Communicatieadviseur/i, extension: true },
+    drone_fire: { label: 'DB-TDV', caption: /TDV|drone/i, typeIds: ['129'], missing: /Drone|Digitale\s*Verkenning|\bTDV\b/i, extension: true },
+    foam: { label: 'SB', caption: /^SB$/i, typeIds: ['68'], missing: /Schuim/i, extension: true },
+    hazard_response_disinfection: { label: 'TS-BO', caption: /^TS-BO$/i, typeIds: ['139'], missing: /Basis\s*Ontsmet|\bTS-BO\b/i, extension: true },
+    hazard_response_disinfection_large: { label: 'TS-GO', caption: /^TS-GO$/i, typeIds: ['142'], missing: /Grootschalige\s*Ontsmet|\bTS-GO\b/i, extension: true },
     battalion_chief_vehicles: {
       label: 'OvD-B',
       caption: /OVD/i,
@@ -5036,7 +5043,7 @@ ${rows
     { typeIds: [24], match: /gevaarlijke\s*stoffen|\bAGS\b/i, hq: true, real: 'AGS West/Oost (hoofdkantoor)' },
     { typeIds: [19], match: /hoofd\s*officier|\bHOvD\b/i, hq: true, real: 'HOvD West/Oost (hoofdkantoor)' },
     { typeIds: [56], match: /voorlicht|communicatie|\bVL\b/i, hq: true, real: 'Communicatieadviseur CoPI (hoofdkantoor)' },
-    { typeIds: [68], match: /schuim/i, posts: ['18'], real: 'Schuimblusvoertuig' },
+    { typeIds: [68], match: /schuim|\bSB\b/i, posts: ['18'], real: 'Schuimblusvoertuig' },
     // "brush" = the game's key for nature fire vehicles (TST-NB / NBV)
     { typeIds: [12, 14, 15], match: /brush|natuurbrand|\bNBV?\b/i, posts: ['01', '03', '07', '10', '22', '30', '31', '32', '33', '35', '50', '51', '52', '53', '54', '55', '64', '66'], real: 'Natuurbrandbestrijdingsvoertuig (NBV)' },
     // Brandbase regio 09 (Nov 2026): Brandweervaartuig middel/klein (BRV) at Bunschoten, Vinkeveen, Breukelen, Vianen; no blusrobot in the VRU
@@ -5045,6 +5052,8 @@ ${rows
     { typeIds: [11], match: /verkenningseenheid|\bDB-VEB\b|\bVEB\b/i, hq: true, real: 'Verkenningseenheid VEB (09-9017, regionaal)' },
     // Droneteams / TDV are regional (09-80), not at a post: the game needs a fire station
     { match: /drone|\bTDV\b|verkenningsteam/i, hq: true, real: 'Droneteam / TDV (regionaal)' },
+    { typeIds: [139], match: /\bTS-BO\b|basis\s*ontsmet/i, posts: ['45', '60'], real: 'Basis Ontsmetting (TS-BO)' },
+    { typeIds: [142], match: /\bTS-GO\b|grootschalige\s*ontsmet/i, posts: ['55'], real: 'Grootschalige Ontsmetting (TS-GO)' },
     { typeIds: [33], match: /waterongeval|duik/i, posts: ['01', '04', '13', '39', '44', '59'], real: 'Waterongevallen' },
   ];
 

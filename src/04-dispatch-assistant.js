@@ -165,6 +165,13 @@
     fire_extinguisher_robot: { label: 'BMH-BRB', caption: /^(BMH-BRB|DB-BRB)$/i, typeIds: ['159'], missing: /Blusrobot|\bBMH-BRB\b|\bDB-BRB\b/i, withTypeIds: ['157'], extension: true },
     // Blusboot (berth = building type 28). Vehicle type ids unknown until a berth is built: matched on name.
     fire_boat: { label: 'Blusboot', caption: /^(BRV|BB)\b|blusboot|brandweerboot|vaartuig/i, missing: /Blusboot|Brandweerboot|Brandweervaartuig/i, extension: true },
+    // Requirement keys of einsaetze.json that many fire missions ask for (checked against the game's shop, Nov 2026).
+    // `extension: true`: not owned = logged as missed for the plan, not a silent gap.
+    spokesman: { label: 'DA-VL', caption: /^DA-VL$/i, typeIds: ['56'], missing: /Voorlicht|Persvoorlicht|Communicatieadviseur/i, extension: true },
+    drone_fire: { label: 'DB-TDV', caption: /TDV|drone/i, typeIds: ['129'], missing: /Drone|Digitale\s*Verkenning|\bTDV\b/i, extension: true },
+    foam: { label: 'SB', caption: /^SB$/i, typeIds: ['68'], missing: /Schuim/i, extension: true },
+    hazard_response_disinfection: { label: 'TS-BO', caption: /^TS-BO$/i, typeIds: ['139'], missing: /Basis\s*Ontsmet|\bTS-BO\b/i, extension: true },
+    hazard_response_disinfection_large: { label: 'TS-GO', caption: /^TS-GO$/i, typeIds: ['142'], missing: /Grootschalige\s*Ontsmet|\bTS-GO\b/i, extension: true },
     battalion_chief_vehicles: {
       label: 'OvD-B',
       caption: /OVD/i,

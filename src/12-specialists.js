@@ -20,7 +20,7 @@
     { typeIds: [24], match: /gevaarlijke\s*stoffen|\bAGS\b/i, hq: true, real: 'AGS West/Oost (hoofdkantoor)' },
     { typeIds: [19], match: /hoofd\s*officier|\bHOvD\b/i, hq: true, real: 'HOvD West/Oost (hoofdkantoor)' },
     { typeIds: [56], match: /voorlicht|communicatie|\bVL\b/i, hq: true, real: 'Communicatieadviseur CoPI (hoofdkantoor)' },
-    { typeIds: [68], match: /schuim/i, posts: ['18'], real: 'Schuimblusvoertuig' },
+    { typeIds: [68], match: /schuim|\bSB\b/i, posts: ['18'], real: 'Schuimblusvoertuig' },
     // "brush" = the game's key for nature fire vehicles (TST-NB / NBV)
     { typeIds: [12, 14, 15], match: /brush|natuurbrand|\bNBV?\b/i, posts: ['01', '03', '07', '10', '22', '30', '31', '32', '33', '35', '50', '51', '52', '53', '54', '55', '64', '66'], real: 'Natuurbrandbestrijdingsvoertuig (NBV)' },
     // Brandbase regio 09 (Nov 2026): Brandweervaartuig middel/klein (BRV) at Bunschoten, Vinkeveen, Breukelen, Vianen; no blusrobot in the VRU
@@ -29,6 +29,8 @@
     { typeIds: [11], match: /verkenningseenheid|\bDB-VEB\b|\bVEB\b/i, hq: true, real: 'Verkenningseenheid VEB (09-9017, regionaal)' },
     // Droneteams / TDV are regional (09-80), not at a post: the game needs a fire station
     { match: /drone|\bTDV\b|verkenningsteam/i, hq: true, real: 'Droneteam / TDV (regionaal)' },
+    { typeIds: [139], match: /\bTS-BO\b|basis\s*ontsmet/i, posts: ['45', '60'], real: 'Basis Ontsmetting (TS-BO)' },
+    { typeIds: [142], match: /\bTS-GO\b|grootschalige\s*ontsmet/i, posts: ['55'], real: 'Grootschalige Ontsmetting (TS-GO)' },
     { typeIds: [33], match: /waterongeval|duik/i, posts: ['01', '04', '13', '39', '44', '59'], real: 'Waterongevallen' },
   ];
 
