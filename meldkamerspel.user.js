@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.18.0
+// @version      7.18.1
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -5029,8 +5029,8 @@ ${rows
    * `hq` = head office (the game needs a fire station: the own post closest to it).
    */
   const VRU_SPECIALIST_HOMES = [
-    { match: /riet|thatch|\bDB-RI\b|\bRIA\b/i, posts: ['06', '37', '58', '61'], real: 'Rietdak Brandbestrijdingsteamvoertuig' },
-    { match: /veetakel|livestock|\bDB-VI\b/i, posts: ['21', '23', '29'], real: 'Veetakel Installatie' },
+    { typeIds: [153, 154], match: /riet|thatch|\bDB-RI\b|\bRIA\b/i, posts: ['06', '37', '58', '61'], real: 'Rietdak Brandbestrijdingsteamvoertuig' },
+    { typeIds: [155, 156], match: /veetakel|livestock|\bDB-VI\b|\bVIA\b/i, posts: ['21', '23', '29'], real: 'Veetakel Installatie' },
     { typeIds: [31], match: /commando|\bCO\b/i, posts: ['01', '18'], real: 'Commandovoertuig Multi CoPI' },
     { typeIds: [5], match: /adembescherming|\bAB\b/i, posts: ['07', '44', '64'], real: 'Adembeschermingshaakarmbak' },
     { typeIds: [24], match: /gevaarlijke\s*stoffen|\bAGS\b/i, hq: true, real: 'AGS West/Oost (hoofdkantoor)' },
@@ -5061,8 +5061,13 @@ ${rows
 
   /** Shop vehicle whose name shares a word (≥ 3 letters) with `name`: "DB-RI of RIA" → the rietkap vehicle. */
   function shopMatch(name, typeInfo) {
+    // Known specialists first (by name → type id): "DB-RI of RIA" must never match "Mate-ria-alvoertuig"
+    const known = vruHomeOf(name, null)?.typeIds?.find((id) => typeInfo?.[id]);
+    if (known != null) return { typeId: Number(known), ...typeInfo[known] };
     const words = name.toLowerCase().split(/[^a-z0-9-]+/).filter((w) => w.length >= 3 && !['van', 'een', 'het', 'met'].includes(w));
-    const hit = Object.entries(typeInfo || {}).find(([, t]) => words.some((w) => t.name?.toLowerCase().includes(w)));
+    const esc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // Whole words only: a substring match let "RIA" hit "Materiaalvoertuig" (GM-ICB)
+    const hit = Object.entries(typeInfo || {}).find(([, t]) => words.some((w) => new RegExp(`(^|[^a-z0-9])${esc(w)}($|[^a-z0-9])`).test(t.name?.toLowerCase() || '')));
     return hit ? { typeId: Number(hit[0]), ...hit[1] } : null;
   }
 
@@ -5190,7 +5195,8 @@ ${rows
       const vru = vruHomeOf(sp.name, sp.shop?.typeId);
       if (vru && /brush/i.test(sp.name)) sp.name = 'NB (natuurbrandvoertuig, spelcode "brush")';
       const typeId = sp.shop?.typeId ?? vru?.typeIds?.[0];
-      const typeIds = sp.shop?.typeId != null ? [sp.shop.typeId] : vru?.typeIds || [];
+      // All types of the same specialist count as owned (DB-RI + its RIA trailer)
+      const typeIds = [...new Set([...(sp.shop?.typeId != null ? [sp.shop.typeId] : []), ...(vru?.typeIds || [])])];
       sp.ownedAt = vehicles.filter((v) => typeIds.includes(v.vehicle_type)).map((v) => stations.find((s) => s.id === v.building_id)).filter(Boolean);
       sp.home = specialistHome(sp, stations, data.stationRows);
       sp.allowed = !sp.shop?.minStations || sp.shop.minStations <= stations.length;
@@ -5327,7 +5333,7 @@ ${rows
               }`
             );
           if (!sp.allowed) facts.push(`pas vanaf ${sp.shop.minStations} posten`);
-          if (sp.home.extension) facts.push(`eerst uitbreiding ${escapeHtml(sp.home.extension.name)} (${formatCredits(sp.home.extension.price)})`);
+          if (sp.home.extension && !owned) facts.push(`eerst uitbreiding ${escapeHtml(sp.home.extension.name)} (${formatCredits(sp.home.extension.price)})`);
           const home = sp.home.station
             ? `🏠 <b>${short(sp.home.station.caption)}</b> <small class="text-muted">(${escapeHtml(sp.home.why)})</small>`
             : `🏠 <small class="text-muted">${escapeHtml(sp.home.why)}</small>`;

@@ -27,6 +27,7 @@ const station = { id: 1, caption: 'BRW 09-51 Driebergen-Rijsenburg', building_ty
 const staff = Array.from({ length: 20 }, () => ({ keys: [] }));
 const data = {
   typeInfo: {
+    900: { name: 'GM-ICB Gereedschap/Materiaalvoertuig-Incidentenbestrijding', minStations: 0 },
     56: { name: 'DA-VL Voorlichter', education: 'Voorlichter', minStations: 0 },
     153: { name: 'DB-RI Dienstbus – Rietdakbrandbestrijding', education: 'Specialist Rietdakbrandbestrijder', minCrew: 2, maxCrew: 4 },
   },
@@ -64,6 +65,9 @@ const driebergen = { ...station, latitude: 52.05, longitude: 5.28 };
 const werkhoven = { id: 3, caption: 'BRW 09-06 Werkhoven', building_type: 0, latitude: 52.02, longitude: 5.24 };
 const specialists = m.collectSpecialists(data, [driebergen, amersfoort, werkhoven], [{ id: 9, vehicle_type: 24, building_id: 2 }]);
 const byName = Object.fromEntries(specialists.map((x) => [x.name, x]));
+// You own the DB-RI + RIA at Werkhoven: no "niet in je korps", and never the GM-ICB shop item ("Mate-ria-al")
+const owned = m.collectSpecialists(data, [driebergen, amersfoort, werkhoven], [{ id: 10, vehicle_type: 153, building_id: 3 }, { id: 11, vehicle_type: 154, building_id: 3 }]);
+const ownedRiet = owned.find((x) => x.name === 'DB-RI of RIA');
 const register = JSON.parse(w.localStorage.getItem('mks_specialists_v1') || '{}');
 
 // Stuck vehicles: seen on scene 13 days ago at another mission, now on scene again → not "329 hours"
@@ -72,6 +76,7 @@ w.localStorage.setItem('mks_extras_status_since_v1', JSON.stringify({ 7: { fms: 
 const stuckNow = m.findStuckVehicles([{ id: 7, fms_real: 4, target_id: 222, caption: 'BRW 09-5034 TS' }]);
 
 const checks = {
+  rietOwnedRecognised: ownedRiet?.ownedAt.length === 2 && ownedRiet.shop?.typeId === 153 && !/GM-ICB/.test(ownedRiet.shop.name),
   noFalseStuckAlarm: stuckNow.length === 0,
   // Brandbase: rietkap on 09-06/37/58/61 → the built one (Werkhoven), not 09-51
   rietkapHomeWerkhoven: byName['DB-RI of RIA']?.home.station?.id === 3 && !!byName['DB-RI of RIA'].home.extension,
