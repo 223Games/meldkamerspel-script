@@ -2,7 +2,7 @@
 const { JSDOM } = require('jsdom');
 const path = require('path');
 const code = require('fs').readFileSync(path.join(__dirname, '..', 'meldkamerspel.user.js'), 'utf8');
-const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements };\n})();');
+const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder };\n})();');
 if (body === code) throw new Error('footer not found');
 const w = new JSDOM('<div id="mission_list"></div>', { url: 'https://www.meldkamerspel.com/', runScripts: 'outside-only' }).window;
 Object.assign(w, { GM_getValue: (k, d) => d, GM_setValue: () => {}, GM_registerMenuCommand: () => {}, GM_xmlhttpRequest: () => {}, unsafeWindow: w });
@@ -13,7 +13,17 @@ const stations = [st(1, '06'), st(2, '07')];
 const veh = (id, type, b) => ({ id, vehicle_type: type, building_id: b });
 const items = w.__mks.vruExtrasStatus(stations, [veh(1, 153, 1), veh(2, 154, 1), veh(3, 5, 2), veh(4, 24, 2)]);
 const get = (k) => items.find((i) => i.key === k);
+const fin = w.__mks.vehicleFinderRows('ab', stations, [veh(1, 153, 1), veh(3, 5, 2), veh(5, 5, 1)]);
+const finRow = (c) => fin.rows.find((r) => r.code === c);
+const box = w.__mks.renderVehicleFinder(stations, [veh(3, 5, 2)]);
+const inp = box.querySelector('.mks-finder');
+inp.value = 'AB';
+inp.dispatchEvent(new w.Event('input'));
 const checks = {
+  finderRenders: /09-64/.test(box.textContent) && /nog niet gebouwd/.test(box.textContent) && /1\/\d+ op de officiële plek/.test(box.textContent),
+  finderAbPosts: finRow('07')?.have === 1 && finRow('07')?.need === 1 && finRow('64')?.built === false && fin.owned.length === 2,
+  finderAlias: w.__mks.vehicleFinderRows('sl', stations, []).rows.length > 0 && w.__mks.vehicleFinderRows('zzz', stations, []).rows.length === 0,
+  finderExtraLabel: w.__mks.vehicleFinderRows('DB-RI', stations, [veh(1, 153, 1)]).rows.find((r) => r.code === '06')?.have === 1,
   rietDoneAt06: get('riet@06').missing === 0 && get('ria@06').missing === 0,
   rietUnbuiltPostOpen: get('riet@37').missing === 1 && get('riet@37').unbuilt === true,
   abDoneAt07: get('ab@07').missing === 0 && get('ab@64').unbuilt === true,

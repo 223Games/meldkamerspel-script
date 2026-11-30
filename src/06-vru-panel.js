@@ -213,6 +213,7 @@
           section('🎯 Prioriteiten, teamhulp & vergeten voertuigen', await renderPriorities(), (c) => ({
             act: buttons(c, (t) => t === 'Open' || t === 'Voertuig').length,
           })),
+          section('🔎 Voertuig zoeken: waar hoort hij thuis?', renderVehicleFinder(fireStations, vehicles)),
           section('📋 Taken', renderTasks(tasks), (c) => ({ act: buttons(c, (t) => t === 'Claim').length })),
           section('👥 Werving', renderHiring(fireStations), (c) => ({ act: buttons(c, (t) => /^\d+ dagen werven$/.test(t)).length })),
           section('🧭 Ontwikkelplan (incl. personeel)', await renderPlan(balance), (c) => ({

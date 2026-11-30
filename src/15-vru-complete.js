@@ -84,3 +84,113 @@
     if (changed) memWrite(ACHIEVED_KEY, done);
     return done;
   }
+
+  /* ------------------------------------------------------------------ */
+  /* Vehicle finder: "where does this vehicle officially belong?"        */
+  /* ------------------------------------------------------------------ */
+
+  const FINDER_ALIASES = { SL: 'SW', HW: 'AL', NBV: 'NB', TST: 'TST', 'TS-NB': 'NB', 'TST-NB': 'NB', BRI: 'DB-RI', RIET: 'DB-RI' };
+
+  /** Every VRU post (base list + extras) that wants this vehicle label, with what is open. Pure: no DOM. */
+  function vehicleFinderRows(label, stations, vehicles) {
+    const want = String(label || '').trim().toUpperCase();
+    const key = FINDER_ALIASES[want] || want;
+    const sameLabel = (t) => String(labelOf(t) || '').toUpperCase() === key;
+    const byCode = new Map();
+    stations.forEach((b) => {
+      const c = stationCodeFromName(b.caption);
+      if (c) byCode.set(c, b);
+    });
+    const rows = [];
+    const typeIds = new Set();
+    Object.entries(VRU_STATIONS).forEach(([code, [place, ref]]) => {
+      const need = ref.filter(([, t]) => sameLabel(t));
+      if (!need.length) return;
+      need.forEach(([, t]) => typeIds.add(t));
+      const b = byCode.get(code);
+      const have = b ? vehicles.filter((v) => v.building_id === b.id && sameLabel(v.vehicle_type)).length : 0;
+      rows.push({ code, place, need: need.length, have, built: !!b, free: b ? Math.max(0, b.level + 1 - vehicles.filter((v) => v.building_id === b.id).length) : 0, typeId: need[0][1] });
+    });
+    VRU_EXTRAS.filter((x) => String(x.label).toUpperCase() === key).forEach((x) => {
+      typeIds.add(x.typeId);
+      if (x.regional) {
+        const have = vehicles.filter((v) => v.vehicle_type === x.typeId && stations.some((s) => s.id === v.building_id)).length;
+        rows.push({ code: 'regio', place: x.real, need: x.count || 1, have, built: true, free: 1, typeId: x.typeId });
+        return;
+      }
+      x.posts.forEach((code) => {
+        const b = byCode.get(code);
+        const perPost = x.posts.length === 1 ? x.count || 1 : 1;
+        const have = b ? vehicles.filter((v) => v.building_id === b.id && v.vehicle_type === x.typeId).length : 0;
+        const place = VRU_STATIONS[code]?.[0] || '';
+        const existing = rows.find((r) => r.code === code);
+        if (existing) {
+          // the same post already lists this kind in the base list: add up, don't repeat
+          existing.need += perPost;
+          return;
+        }
+        rows.push({ code, place, need: perPost, have, built: !!b, free: b ? Math.max(0, b.level + 1 - vehicles.filter((v) => v.building_id === b.id).length) : 0, typeId: x.typeId });
+      });
+    });
+    const owned = vehicles.filter((v) => typeIds.has(v.vehicle_type) || sameLabel(v.vehicle_type));
+    return { rows, typeIds: [...typeIds], owned, key };
+  }
+
+  /** "🔎 Voertuig zoeken": type TS / AB / WO… and see which VRU posts still miss it. */
+  function renderVehicleFinder(stations, vehicles) {
+    const wrap = document.createElement('div');
+    const labels = [...new Set([...Object.values(VEHICLE_LABELS), ...VRU_EXTRAS.map((x) => x.label)])].sort();
+    wrap.innerHTML = `
+      <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px">
+        <input type="text" class="form-control input-sm mks-finder" list="mks-finder-list" placeholder="Voertuig, bv. AB, WO, TS…" style="max-width:220px" autocomplete="off">
+        <small class="text-muted">typ of kies uit de lijst</small>
+        <datalist id="mks-finder-list">${labels.map((l) => `<option value="${escapeHtml(l)}"></option>`).join('')}</datalist>
+      </div>
+      <div class="mks-finder-out"><small class="text-muted">Kies een voertuig om te zien welke VRU-posten er nog een missen.</small></div>`;
+    const input = wrap.querySelector('.mks-finder');
+    const out = wrap.querySelector('.mks-finder-out');
+    const update = () => {
+      const q = input.value.trim();
+      if (!q) return;
+      const { rows, owned, key } = vehicleFinderRows(q, stations, vehicles);
+      if (!rows.length) {
+        out.innerHTML = `<small class="text-muted">Geen VRU-post die "${escapeHtml(q)}" officieel heeft (of onbekende naam).</small>`;
+        return;
+      }
+      const price = VEHICLE_PRICES[rows[0].typeId];
+      const open = rows.filter((r) => r.built && r.have < r.need).sort((a, b) => a.code.localeCompare(b.code));
+      const unbuilt = rows.filter((r) => !r.built).sort((a, b) => a.code.localeCompare(b.code));
+      const done = rows.filter((r) => r.built && r.have >= r.need);
+      const totalNeed = rows.reduce((n, r) => n + r.need, 0);
+      const totalHave = rows.reduce((n, r) => n + Math.min(r.have, r.need), 0);
+      const line = (icon, r, note) =>
+        `<div style="margin-bottom:2px">${icon} <b>${r.code === 'regio' ? 'Regionaal' : `09-${r.code}`}</b> ${escapeHtml(r.place)} <small class="text-muted">${note}</small></div>`;
+      const html = [
+        `<div><b>${escapeHtml(key)}</b>: ${totalHave}/${totalNeed} op de officiële plek · je hebt er ${owned.length}${price ? ` · ≈ ${price.toLocaleString('nl-NL')} per stuk` : ''}</div>`,
+        ...open.map((r) =>
+          line('🔴', r, `${r.have}/${r.need} · ${r.free > 0 ? 'plek vrij: kopen' : 'post vol: eerst level omhoog'}`)
+        ),
+        ...unbuilt.map((r) => line('⚪', r, `post nog niet gebouwd (${r.need}×)`)),
+        done.length ? `<small class="text-muted">✅ al compleet: ${done.map((r) => (r.code === 'regio' ? 'regio' : r.code)).join(', ')}</small>` : '',
+      ];
+      // Owned ones that stand somewhere without an official place could move there
+      const perBuilding = {};
+      const spare = owned.filter((v) => {
+        const b = stations.find((x) => x.id === v.building_id);
+        const code = b && stationCodeFromName(b.caption);
+        const r = code && rows.find((x) => x.code === code);
+        perBuilding[v.building_id] = (perBuilding[v.building_id] || 0) + 1;
+        return !r || perBuilding[v.building_id] > r.need;
+      });
+      if (spare.length && open.length)
+        html.push(
+          `<div style="margin-top:4px"><small>👉 ${spare.length} van je ${escapeHtml(key)} staat niet op een officiële plek: ${escapeHtml(
+            spare.map((v) => shortPost(stations.find((s) => s.id === v.building_id)?.caption || '?')).slice(0, 6).join(', ')
+          )}. Zie "Herverdelen" om ze te verplaatsen.</small></div>`
+        );
+      out.innerHTML = html.join('');
+    };
+    input.addEventListener('input', update);
+    input.addEventListener('change', update);
+    return wrap;
+  }
