@@ -101,6 +101,44 @@
   }
 
   /** "🚔🚑 Uitbreiding": the next buildings to place, what they cost and what they unlock. Only open items are shown. */
+  /** Link to the build form with the first open place pre-filled (read back by prepareBuildPage in the lightbox). */
+  function buildUrl(item) {
+    const spot = item.spots[0];
+    if (!spot) return `/buildings/new#mks-type=${item.typeId}`;
+    const q = new URLSearchParams({ 'mks-type': item.typeId, 'mks-name': `${item.label.replace(/ \(.*\)/, '')} ${spot.name}`, 'mks-addr': spot.addr.replace(/\s*\(.*\)/, ''), 'mks-calls': spot.calls || '' });
+    return `/buildings/new#${q}`;
+  }
+
+  /**
+   * The bare /buildings/new page has no game styling inside the lightbox (black text on black). Make it readable and, when opened
+   * from the expansion plan, pick the building type and fill in name and address (never submits).
+   */
+  function prepareBuildPage(doc, loc = doc.location) {
+    if (!/^\/buildings\/new/.test(loc?.pathname || '')) return;
+    const st = doc.createElement('style');
+    st.textContent = 'html,body{background:#fff!important;color:#222!important}body{font:14px sans-serif;padding:10px}label,.input-group-addon{color:#222!important}.input-group{margin-bottom:6px}input.btn:disabled{opacity:.45}input.btn{margin:2px 0}';
+    doc.head.append(st);
+    const p = new URLSearchParams((loc.hash || '').slice(1));
+    if (!p.get('mks-type')) return;
+    const sel = doc.getElementById('building_building_type');
+    if (sel) {
+      sel.value = p.get('mks-type');
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    const set = (id, v) => {
+      const el = doc.getElementById(id);
+      if (el && v) el.value = v;
+    };
+    set('building_name', p.get('mks-name'));
+    set('building_address', p.get('mks-addr'));
+    if (p.get('mks-calls')) {
+      const note = doc.createElement('div');
+      note.style.cssText = 'background:#eef;border:1px solid #99c;padding:6px;margin-bottom:8px';
+      note.textContent = `Roepnummers hier: ${p.get('mks-calls')}`;
+      doc.body.prepend(note);
+    }
+  }
+
   function renderExpansion(stations, buildings, balance) {
     const wrap = document.createElement('div');
     const status = expansionStatus(stations, buildings);
@@ -130,7 +168,7 @@
       a.textContent = 'Bouwen';
       a.addEventListener('click', (e) => {
         e.preventDefault();
-        openLightbox('/buildings/new');
+        openLightbox(buildUrl(s));
       });
       row.append(a);
       wrap.append(row);
