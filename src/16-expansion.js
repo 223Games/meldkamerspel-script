@@ -129,11 +129,11 @@
       select.value = String(idx);
       if (!spot) return;
       if (!nameInput.value || nameInput.value === autoName) {
-        autoName = `${item.label.replace(/ \(.*\)/, '')} ${spot.name}`;
+        autoName = expansionBuildingName(item.key, spot);
         nameInput.value = autoName;
         nameInput.dispatchEvent(new Event('change', { bubbles: true }));
       }
-      hint.textContent = `📍 ${spot.addr} · roepnummers ${spot.calls || 'onbekend'} · zet de pin op de kaart op dit adres`;
+      hint.textContent = `📍 ${spot.addr.replace(/\s*\(.*\)/, '')} · roepnummers ${spot.calls || 'onbekend'} · zet de pin op de kaart op dit adres`;
     };
     const refresh = () => {
       const key = EXPANSION_TYPES[typeSelect.value];
@@ -146,7 +146,7 @@
         .map((sp, i) => `<option value="${i}">${escapeHtml(sp.name)} · ${escapeHtml(sp.addr)}</option>`)
         .join('')}`;
       hint.textContent = '';
-      adv.innerHTML = item.openSpots[0] ? `⭐ Advies: <b>${escapeHtml(item.openSpots[0].name)}</b> (${escapeHtml(item.openSpots[0].calls || '')}) <a href="#">kiezen</a>` : '';
+      adv.innerHTML = item.openSpots[0] ? `⭐ Advies: <b>${escapeHtml(item.openSpots[0].name)}</b> (${escapeHtml(item.openSpots[0].calls || '')}) <a href="#" style="color:#7a3e00;font-weight:bold">kiezen</a>` : '';
       adv.querySelector('a')?.addEventListener('click', (e) => {
         e.preventDefault();
         apply(0);
@@ -210,6 +210,7 @@
     dem.style.cssText = 'margin:4px 0';
     dem.innerHTML = `<small class="text-muted">Wat meldingen vragen (aantal meldingtypes): ${EXPANSION_DEMAND.map((d) => `${escapeHtml(d.label)} ${d.n}×`).join(' · ')}.</small>`;
     wrap.append(dem);
+    wrap.append(renderExpansionCosts());
     const foot = document.createElement('small');
     foot.className = 'text-muted';
     foot.textContent =

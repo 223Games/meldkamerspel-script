@@ -804,7 +804,7 @@
       'submit',
       () => {
         const name = nameInput.value.trim();
-        const isFireStation = ['0', '17'].includes(typeSelect.value); // Kazerne / Kazerne (klein)
+        const isFireStation = ['0', '17'].includes(typeSelect.value) || !!EXPANSION_TYPES[typeSelect.value]; // Kazerne / klein, or police / ambulance / ME
         if (!name || !isFireStation || !CONFIG.vru.autoHireDays) return;
         storage.set('pending_hire', { name, ts: Date.now() });
         log('Pending hire for', name);
