@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.27.0
+// @version      7.28.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -169,6 +169,7 @@
     if (CONFIG.dispatchAssist) run(tryDispatchAssistant);
     if (CONFIG.vru.enabled) {
       run(enhanceVehicleShop);
+      run(enhanceExpansionShop);
       run(enhanceBuildingPage);
       run(processPendingRename);
     }

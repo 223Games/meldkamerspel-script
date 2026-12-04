@@ -2,7 +2,7 @@
 const { JSDOM } = require('jsdom');
 const path = require('path');
 const code = require('fs').readFileSync(path.join(__dirname, '..', 'meldkamerspel.user.js'), 'utf8');
-const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps };\n})();');
+const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers };\n})();');
 if (body === code) throw new Error('footer not found');
 const w = new JSDOM('<div id="mission_list"></div>', { url: 'https://www.meldkamerspel.com/', runScripts: 'outside-only' }).window;
 Object.assign(w, { GM_getValue: (k, d) => d, GM_setValue: () => {}, GM_registerMenuCommand: () => {}, GM_xmlhttpRequest: () => {}, unsafeWindow: w });
@@ -43,7 +43,12 @@ const xbox = w.__mks.renderExpansion(xst, [...xst, xpol], 5000000);
 const gap = w.__mks.planExpansionOps([{ id: 5, caption: 'POL 44 Utrecht Zuid', building_type: 5, hiring_phase: 3, personal_count: 9 }], [{ id: 50, building_id: 5, caption: 'POL 44-02 DA Noodhulp' }], 1e12, {});
 const hint = w.__mks.busyHintLines({ police_cars: 1 }, [{ building_id: 1 }, { building_id: 4 }], [{ id: 1, caption: 'POL 42 Utrecht Noord', building_type: 5, level: 0 }, { id: 4, caption: 'POL 44 Utrecht Zuid', building_type: 5, level: 1 }]);
 const stp = w.__mks.expansionSteps(w.__mks.expansionStatus(xst, [...xst, xpol]), [{ id: 1, caption: 'POL 42 Utrecht Noord', building_type: 5, level: 1 }, { id: 2, caption: 'POL 44 Utrecht Zuid', building_type: 5, level: 0 }, { id: 3, caption: 'AWB 09-111 Utrecht Diakonessenhuis', building_type: 3, level: 1 }], [{ building_id: 1 }, { building_id: 2 }, { building_id: 3 }], 20000);
+const shopCards = [{ typeId: 22, name: 'DA Noodhulp', href: '/x/22', price: 5000, maxCrew: 2 }, { typeId: 16, name: 'Ambulance', href: '/x/16', price: 5000, maxCrew: 2 }, { typeId: 52, name: 'RR', href: '/x/52', price: 2500, maxCrew: 1 }, { typeId: 103, name: 'MICU', href: '/x/103', price: 30000, maxCrew: 3, need: { n: 15, kind: 'ambulance' } }];
+const shopPol = w.__mks.expansionShopModel({ id: 1, caption: 'POL 42 Utrecht Noord', building_type: 5, level: 1 }, [], [{ building_id: 1, caption: 'POL 42-01 DA Noodhulp' }], shopCards);
+const shopAmb = w.__mks.expansionShopModel({ id: 2, caption: 'AWB 09-111 Utrecht Diakonessenhuis', building_type: 3, level: 1 }, [], [{ building_id: 2, caption: 'AWB 09-111 Ambulance' }], shopCards);
 const checks = {
+  shopPolice: shopPol.rows.length === 2 && shopPol.rows[0].state === 'present' && shopPol.rows[1].name === 'POL 42-02 DA Noodhulp' && shopPol.rows[1].state === 'buy' && shopPol.free === 1,
+  shopAmbulance: shopAmb.rows[0].name === 'AWB 09-111 Ambulance' && shopAmb.rows[0].state === 'present' && shopAmb.rows[1].name === 'AWB 09-114 Ambulance' && shopAmb.rows[1].state === 'buy' && shopAmb.rows[2].state === 'noslot' && shopAmb.rows.some((r) => r.name === 'AWB 09-340 RR') && shopAmb.rows.some((r) => r.name === 'AWB 09-347 RR') && shopAmb.extras.some((e) => e.name === 'MICU' && e.locked),
   stepsOrder: stp[0].kind === 'car' && stp[0].b.id === 1 && stp[1].kind === 'car' && stp[1].b.id === 3 && stp[2].kind === 'level' && stp[2].b.id === 2 && stp.slice(3).every((x) => x.kind === 'build') && stp[2].fits === false && stp[1].total === 10000 && stp.find((x) => !x.fits).n === 3,
   busyHint: hint.length === 1 && /2 politieauto/.test(hint[0]) && /1 gebouw is vol/.test(hint[0]) && /10\.000/.test(hint[0]),
   opsCloseGap: gap.renames.length === 1 && gap.renames[0].to === 'POL 44-01 DA Noodhulp',
