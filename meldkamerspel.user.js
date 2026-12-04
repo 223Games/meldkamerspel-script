@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.20.1
+// @version      7.21.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -6077,46 +6077,46 @@ ${rows
       key: 'police', typeId: 5, label: 'Politiebureau (opkomstbureau)', price: 100000, target: 5, stretch: 10,
       gain: '≈ +205.000 (+64 meldingtypes)',
       spots: [
-        { name: 'Utrecht Noord', addr: 'Kaap Hoorndreef (basisteam 42)', near: '48' },
-        { name: 'Utrecht Zuid', addr: 'Marco Pololaan (basisteam 44)', near: '46' },
-        { name: 'Amersfoort', addr: 'Asch van Wijckstraat (basisteam 31)', near: '01' },
-        { name: 'Zeist', addr: 'Utrechtseweg (basisteam 33)', near: '66' },
-        { name: 'Nieuwegein', addr: 'Schakelstede (basisteam 53)', near: '27' },
-        { name: 'Utrecht West / De Meern', addr: 'Burg. Middelweerdplaats (basisteam 41)', near: '43' },
-        { name: 'Maarssen', addr: 'Bisonspoor (basisteam 51)', near: '39' },
-        { name: 'Woerden', addr: 'Houttuinlaan (basisteam 52)', near: '62' },
-        { name: 'Veenendaal', addr: 'Boompjesgoed (basisteam 34)', near: '55' },
-        { name: 'Baarn', addr: 'Eemnesserweg (basisteam 32)', near: '03' },
-        { name: 'Doorn', addr: 'Dorpsstraat (2e bureau basisteam 34)', near: '52' },
-        { name: 'Mijdrecht', addr: 'Bozenhoven (2e bureau basisteam 51)', near: '13' },
-        { name: 'IJsselstein', addr: 'Overtoom (2e bureau basisteam 52)', near: '20' },
-        { name: 'Houten', addr: 'De Brug (2e bureau basisteam 53)', near: '18' },
+        { name: 'Utrecht Noord', calls: 'MD 42.xx', addr: 'Kaap Hoorndreef (basisteam 42)', near: '48' },
+        { name: 'Utrecht Zuid', calls: 'MD 44.xx', addr: 'Marco Pololaan (basisteam 44)', near: '46' },
+        { name: 'Amersfoort', calls: 'MD 31.xx', addr: 'Asch van Wijckstraat (basisteam 31)', near: '01' },
+        { name: 'Zeist', calls: 'MD 33.xx', addr: 'Utrechtseweg (basisteam 33)', near: '66' },
+        { name: 'Nieuwegein', calls: 'MD 53.xx', addr: 'Schakelstede (basisteam 53)', near: '27' },
+        { name: 'Utrecht West / De Meern', calls: 'MD 41.xx', addr: 'Burg. Middelweerdplaats (basisteam 41)', near: '43' },
+        { name: 'Maarssen', calls: 'MD 51.xx', addr: 'Bisonspoor (basisteam 51)', near: '39' },
+        { name: 'Woerden', calls: 'MD 52.xx', addr: 'Houttuinlaan (basisteam 52)', near: '62' },
+        { name: 'Veenendaal', calls: 'MD 34.xx', addr: 'Boompjesgoed (basisteam 34)', near: '55' },
+        { name: 'Baarn', calls: 'MD 32.xx', addr: 'Eemnesserweg (basisteam 32)', near: '03' },
+        { name: 'Doorn', calls: 'MD 34.xx', addr: 'Dorpsstraat (2e bureau basisteam 34)', near: '52' },
+        { name: 'Mijdrecht', calls: 'MD 51.xx', addr: 'Bozenhoven (2e bureau basisteam 51)', near: '13' },
+        { name: 'IJsselstein', calls: 'MD 52.xx', addr: 'Overtoom (2e bureau basisteam 52)', near: '20' },
+        { name: 'Houten', calls: 'MD 53.xx', addr: 'De Brug (2e bureau basisteam 53)', near: '18' },
       ],
     },
     {
       key: 'ambulance', typeId: 3, label: 'Ambulance standplaats', price: 200000, target: 10, stretch: 14,
       gain: '≈ +600.000 met politie erbij (+169 meldingtypes)',
       spots: [
-        { name: 'Utrecht Diakonessenhuis', addr: 'Burg. Fockema Andreaelaan 90', near: '46' },
-        { name: 'Utrecht Vader Rijndreef', addr: 'Vader Rijndreef 1', near: '49' },
-        { name: 'Nieuwegein', addr: 'Koekoekslaan 3', near: '27' },
-        { name: 'Zeist', addr: 'Jagersingel', near: '66' },
-        { name: 'Amersfoort West (Isselt)', addr: 'Nijverheidsweg-Noord 121', near: '01' },
-        { name: 'Amersfoort Oost', addr: 'Terminalweg 43', near: '01' },
-        { name: 'Maarssen', addr: 'Floraweg 17', near: '39' },
-        { name: 'Woerden', addr: 'Polanerbaan 2', near: '62' },
-        { name: 'Houten', addr: 'De Brug 2B', near: '18' },
-        { name: 'Doorn', addr: 'Korte Molenweg 1', near: '52' },
-        { name: 'Amersfoort Noord', addr: 'Het Hofslot 1A', near: '02' },
-        { name: 'Veenendaal', addr: 'Cuneraweg 354 (Rhenen)', near: '55' },
-        { name: 'Vinkeveen', addr: 'Herenweg 105', near: '15' },
-        { name: 'Schoonrewoerd', addr: 'Dorpsstraat 77', near: '71' },
+        { name: 'Utrecht Diakonessenhuis', calls: '09-111, 114, 115, 119, 120 (+ Sololance 09-340/342/344–347)', addr: 'Burg. Fockema Andreaelaan 90', near: '46' },
+        { name: 'Utrecht Vader Rijndreef', calls: '09-124, 125, 126 (+ Sololance 09-345/346/347)', addr: 'Vader Rijndreef 1', near: '49' },
+        { name: 'Nieuwegein', calls: '09-116, 117, 118, 129', addr: 'Koekoekslaan 3', near: '27' },
+        { name: 'Zeist', calls: '09-138, 148', addr: 'Jagersingel', near: '66' },
+        { name: 'Amersfoort West (Isselt)', calls: '09-134, 135, 136, 137', addr: 'Nijverheidsweg-Noord 121', near: '01' },
+        { name: 'Amersfoort Oost', calls: '09-142, 143, 144, 147', addr: 'Terminalweg 43', near: '01' },
+        { name: 'Maarssen', calls: '09-127, 128', addr: 'Floraweg 17', near: '39' },
+        { name: 'Woerden', calls: '09-130, 131', addr: 'Polanerbaan 2', near: '62' },
+        { name: 'Houten', calls: '09-1xx (nieuw sinds 2024, nog niet in forumlijst)', addr: 'De Brug 2B', near: '18' },
+        { name: 'Doorn', calls: '09-140, 141 (+ Sololance 09-343)', addr: 'Korte Molenweg 1', near: '52' },
+        { name: 'Amersfoort Noord', calls: '09-101, 102, 104, 107, 108, 109 (+ Sololance 09-341)', addr: 'Het Hofslot 1A', near: '02' },
+        { name: 'Veenendaal', calls: '09-133, 145, 146', addr: 'Cuneraweg 354 (Rhenen)', near: '55' },
+        { name: 'Vinkeveen', calls: '09-121, 122', addr: 'Herenweg 105', near: '15' },
+        { name: 'Schoonrewoerd', calls: '09-1xx (nieuw sinds 2019, nog niet in forumlijst)', addr: 'Dorpsstraat 77', near: '71' },
       ],
     },
     {
       key: 'me', typeId: 11, label: 'Politie Hoofdbureau (ME)', price: 400000, target: 1,
       gain: '≈ +385.000 (+40 meldingtypes; een eis in ruim 1.600 brandmeldingstypes)',
-      spots: [{ name: 'Utrecht Centrum', addr: 'Kroonstraat 25 (eenheidsbureau Midden-Nederland)', near: '46' }],
+      spots: [{ name: 'Utrecht Centrum', calls: 'MD 43.xx (basisteam) · ME-eenheden', addr: 'Kroonstraat 25 (eenheidsbureau Midden-Nederland)', near: '46' }],
     },
   ];
 
@@ -6162,7 +6162,7 @@ ${rows
       row.style.cssText = 'display:flex;justify-content:space-between;gap:6px;margin-bottom:6px';
       const now = s.spots.slice(0, s.missing);
       const later = s.spots.slice(s.missing);
-      const where = now.length ? now.map((sp) => `${escapeHtml(sp.name)} <span class="text-muted">(${escapeHtml(sp.addr)})</span>`).join(' · ') : 'zelf een plek in een grote kern kiezen';
+      const where = now.length ? now.map((sp) => `${escapeHtml(sp.name)} <span class="text-muted">(${escapeHtml(sp.addr)}${sp.calls ? ` · ${escapeHtml(sp.calls)}` : ''})</span>`).join(' · ') : 'zelf een plek in een grote kern kiezen';
       row.innerHTML = `<span>${i === 0 ? '🔴' : '🟡'} <b>${escapeHtml(s.label)}</b> <small class="text-muted">· ${s.have}/${s.target} · ${formatCredits(s.price)} per stuk</small><br><small>${s.gain}</small><br><small>📍 ${where}${
         later.length ? `<br><span class="text-muted">Daarna (realistisch): ${later.map((sp) => escapeHtml(sp.name)).join(', ')}</span>` : ''
       }</small></span>`;
@@ -6180,7 +6180,7 @@ ${rows
     const foot = document.createElement('small');
     foot.className = 'text-muted';
     foot.textContent =
-      'Plaatsen volgens RAVU (14 standplaatsen) en het forum-overzicht van de politie-basisteams (2018, kan wat verouderd zijn). Een nieuw gebouw heeft eigen voertuigen en personeel nodig (de eerste auto is vaak gratis).';
+      'Regionaal: MICU 09-301/302, OvD-G 09-380/381, MMT 09-901 (UMC), motor 09-331…337, helikopter Zulu 80.1x. Plaatsen volgens RAVU (14 standplaatsen) en het forum-overzicht van de politie-basisteams (2018, kan wat verouderd zijn). Een nieuw gebouw heeft eigen voertuigen en personeel nodig (de eerste auto is vaak gratis).';
     wrap.append(foot);
     return wrap;
   }

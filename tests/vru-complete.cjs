@@ -27,7 +27,7 @@ const xbox = w.__mks.renderExpansion(xst, [...xst, xpol], 5000000);
 const checks = {
   expansionCounts: xs.find((x) => x.key === 'police').have === 1 && xs.find((x) => x.key === 'police').missing === 4 && xs.find((x) => x.key === 'ambulance').missing === 10 && xs.find((x) => x.key === 'me').missing === 1,
   expansionSkipsCovered: !xs.find((x) => x.key === 'police').spots.some((sp) => sp.name === 'Utrecht Noord') && xs.find((x) => x.key === 'police').spots[0].name === 'Utrecht Zuid' && xs.find((x) => x.key === 'ambulance').spots[0].name === 'Utrecht Diakonessenhuis',
-  expansionRenders: /Politiebureau/.test(xbox.textContent) && /Hoofdbureau/.test(xbox.textContent) && /Kaap Hoorndreef|Marco Pololaan/.test(xbox.textContent) && /Diakonessenhuis/.test(xbox.textContent) && xbox.querySelectorAll('[data-mks-step="now"]').length === 1 && /1\/5/.test(xbox.textContent),
+  expansionRenders: /Politiebureau/.test(xbox.textContent) && /Hoofdbureau/.test(xbox.textContent) && /Kaap Hoorndreef|Marco Pololaan/.test(xbox.textContent) && /Diakonessenhuis/.test(xbox.textContent) && /09-111/.test(xbox.textContent) && /MD 44/.test(xbox.textContent) && xbox.querySelectorAll('[data-mks-step="now"]').length === 1 && /1\/5/.test(xbox.textContent),
   finderRenders: /09-64/.test(box.textContent) && /nog niet gebouwd/.test(box.textContent) && /1\/\d+ op de officiële plek/.test(box.textContent),
   finderAbPosts: finRow('07')?.have === 1 && finRow('07')?.need === 1 && finRow('64')?.built === false && fin.owned.length === 2,
   finderAlias: w.__mks.vehicleFinderRows('sl', stations, []).rows.length > 0 && w.__mks.vehicleFinderRows('zzz', stations, []).rows.length === 0,
