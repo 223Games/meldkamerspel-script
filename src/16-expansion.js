@@ -169,70 +169,109 @@
     return box;
   }
 
+  const EXPANSION_CAR_PRICE = 5000; // DA Noodhulp / Ambulance (read from the shop, Dec 2026)
+
+  /**
+   * Ordered to-do list for police + ambulance (pure). Order = value per credit:
+   *   1. free parking slot: buy a car (5.000)   2. full building: level up + car (15.000)   3. new bureaus / posts   4. ME
+   * Each step carries a running total so the list can show where the budget ends.
+   */
+  function expansionSteps(status, buildings, vehicles, balance) {
+    const steps = [];
+    buildings
+      .filter((b) => EXPANSION_TYPES[b.building_type] && EXPANSION_NAME_RE.test(b.caption || ''))
+      .forEach((b) => {
+        const key = EXPANSION_TYPES[b.building_type];
+        if (key === 'me') return;
+        const count = vehicles.filter((v) => v.building_id === b.id).length;
+        const slots = (b.level || 0) + 1;
+        const levelCost = EXPANSION_COSTS.levels[b.level || 0]?.[1] || 0;
+        const icon = key === 'police' ? '🚔' : '🚑';
+        const what = key === 'police' ? 'DA Noodhulp' : 'Ambulance';
+        if (count < slots) steps.push({ tier: 1, kind: 'car', b, key, cost: EXPANSION_CAR_PRICE, icon, title: b.caption, action: `2e ${what} kopen`, why: `plek vrij (${count}/${slots})`, url: `/buildings/${b.id}/vehicles/new` });
+        else if (levelCost)
+          steps.push({ tier: 2, kind: 'level', b, key, cost: levelCost + EXPANSION_CAR_PRICE, icon, title: b.caption, action: `level ${(b.level || 0) + 1} + ${what}`, why: `plekken vol (${count}/${slots}): ${formatCredits(levelCost)} level + ${formatCredits(EXPANSION_CAR_PRICE)} auto`, url: `/buildings/${b.id}/expand` });
+      });
+    status
+      .filter((s) => s.missing > 0)
+      .forEach((s) =>
+        s.spots.slice(0, s.missing).forEach((sp) => {
+          steps.push({ tier: s.key === 'me' ? 4 : 3, kind: 'build', key: s.key, cost: s.price + EXPANSION_CAR_PRICE, icon: s.key === 'ambulance' ? '🚑' : '🚔', title: expansionBuildingName(s.key, sp), action: `bouwen (${formatCredits(s.price)}) + eerste auto`, why: `${sp.addr.replace(/\s*\(.*\)/, '')} · ${sp.calls || ''}`, typeId: s.typeId, spot: sp });
+        }),
+      );
+    const order = (a, b) => a.tier - b.tier || (a.key === b.key ? 0 : a.key === 'police' ? -1 : 1) || a.cost - b.cost;
+    steps.sort(order);
+    let sum = 0;
+    return steps.map((st, i) => {
+      sum += st.cost;
+      return { ...st, n: i + 1, total: sum, fits: balance == null || sum <= balance };
+    });
+  }
+
+  const TIER_TITLES = {
+    1: ['1️⃣ GOEDKOOPST: ENKEL EEN AUTO KOPEN', 'plek is al vrij, 5.000 per extra eenheid'],
+    2: ['2️⃣ GEBOUW UITBOUWEN + AUTO', 'eerst level omhoog (10.000+), dan de auto erbij'],
+    3: ['3️⃣ NIEUWE BUREAUS EN STANDPLAATSEN', 'meer dekking in de regio'],
+    4: ['4️⃣ HOOFDBUREAU (ME)', 'groot, pas als de rest staat'],
+  };
+
   function renderExpansion(stations, buildings, balance, vehicles = []) {
     const wrap = document.createElement('div');
     const status = expansionStatus(stations, buildings);
-    const open = status.filter((s) => s.missing > 0);
     status.filter((s) => s.missing === 0).forEach((s) => recordAchievements([`expansion_${s.key}`]));
-    const ups = expansionUpgradeSteps(buildings, vehicles);
-    ups.forEach((u, i) => {
-      const row = document.createElement('div');
-      row.dataset.mksStep = balance == null || balance >= u.cost ? 'now' : 'later';
-      row.style.cssText = 'display:flex;justify-content:space-between;gap:6px;margin-bottom:6px';
-      row.innerHTML = `<span>🔼 <b>${escapeHtml(u.b.caption)}</b> <small class="text-muted">· voertuigplekken vol (${u.count}/${u.slots}) · level ${(u.b.level || 0) + 1} kost ${formatCredits(u.cost)} (gaat uit van level + 1 plekken)</small></span>`;
-      const a = document.createElement('a');
-      a.href = '#';
-      a.className = 'btn btn-xs btn-default';
-      a.textContent = 'Uitbouwen';
-      a.addEventListener('click', (e) => {
-        e.preventDefault();
-        openLightbox(`/buildings/${u.b.id}/expand`);
-      });
-      row.append(a);
-      wrap.append(row);
-    });
-    if (!open.length) {
-      if (ups.length) return wrap;
+    const steps = expansionSteps(status, buildings, vehicles, balance);
+    if (!steps.length) {
       wrap.innerHTML = '<small class="text-muted">Politie, ambulance en ME staan op het streefaantal. Volgende stap: brandweer-extra (drone, rietkap, blusrobot): die leveren nu pas echt op.</small>';
       return wrap;
     }
-    const total = open.reduce((n, s) => n + s.cost, 0);
-    wrap.insertAdjacentHTML('beforeend', `<div style="margin-bottom:6px"><small class="text-muted">Bijna elke brandmelding vraagt ook politie en ambulance: zonder die gebouwen mis je de meeste meldingtypes (indicatie uit de speldata, per meldingtype geteld). Nog te bouwen: ${formatCredits(total)} credits${
-      balance != null ? ` · je hebt ${formatCredits(balance)}` : ''
-    }.</small></div>`);
-    open.forEach((s, i) => {
+    const first = steps.find((st) => !st.fits);
+    const afford = steps.filter((st) => st.fits).length;
+    wrap.innerHTML = `<div style="margin-bottom:8px"><b style="font-size:15px">Volgorde: goedkoop en veel opbrengst eerst</b><br><small class="text-muted">Politieauto's worden in 2685 meldingtypes gevraagd en je hebt er nu per bureau maar 1. ${
+      balance != null ? `Budget ${formatCredits(balance)}: ${afford} van ${steps.length} stappen passen er nu in.` : ''
+    }</small></div>`;
+    let lastTier = 0;
+    steps.forEach((st) => {
+      if (st.tier !== lastTier) {
+        lastTier = st.tier;
+        const [t, sub] = TIER_TITLES[st.tier];
+        const h = document.createElement('div');
+        h.style.cssText = 'margin:12px 0 4px;padding:4px 6px;background:rgba(255,255,255,.08);border-left:4px solid #f0ad4e';
+        h.innerHTML = `<b style="font-size:14px">${t}</b> <small class="text-muted">${sub}</small>`;
+        wrap.append(h);
+      }
       const row = document.createElement('div');
-      row.dataset.mksStep = i === 0 && (balance == null || balance >= s.price) ? 'now' : 'later';
-      row.style.cssText = 'display:flex;justify-content:space-between;gap:6px;margin-bottom:6px';
-      const now = s.spots.slice(0, s.missing);
-      const later = s.spots.slice(s.missing);
-      const where = now.length ? now.map((sp) => `${escapeHtml(sp.name)} <span class="text-muted">(${escapeHtml(sp.addr)}${sp.calls ? ` · ${escapeHtml(sp.calls)}` : ''})</span>`).join(' · ') : 'zelf een plek in een grote kern kiezen';
-      row.innerHTML = `<span>${i === 0 ? '🔴' : '🟡'} <b>${escapeHtml(s.label)}</b> <small class="text-muted">· ${s.have}/${s.target} · ${formatCredits(s.price)} per stuk</small><br><small>${s.gain}</small><br><small>📍 ${where}${
-        later.length ? `<br><span class="text-muted">Daarna (realistisch): ${later.map((sp) => escapeHtml(sp.name)).join(', ')}</span>` : ''
-      }</small></span>`;
+      row.dataset.mksStep = st.fits && (!first || st.n < first.n) ? 'now' : 'later';
+      row.style.cssText = `display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;padding:4px 6px;${st.fits ? 'border:1px solid #5cb85c;' : 'opacity:.8;border:1px solid #666;'}`;
+      row.innerHTML = `<span><span style="font-size:20px;font-weight:bold">${st.n}.</span> <b style="font-size:17px">${st.icon} ${escapeHtml(st.title)}</b><br><span style="font-size:14px"><b>${escapeHtml(st.action)}</b> · ${formatCredits(st.cost)}</span><br><small class="text-muted">${escapeHtml(st.why)} · totaal t/m deze stap ${formatCredits(st.total)} ${st.fits ? '✅ past in budget' : '⏳ nog niet genoeg'}</small></span>`;
       const a = document.createElement('a');
       a.href = '#';
-      a.className = 'btn btn-xs btn-default';
-      a.textContent = 'Bouwen';
+      a.className = `btn ${st.fits ? 'btn-success' : 'btn-default'}`;
+      a.style.whiteSpace = 'nowrap';
+      a.textContent = st.kind === 'car' ? 'Auto kopen' : st.kind === 'level' ? 'Uitbouwen' : 'Bouwen';
       a.addEventListener('click', (e) => {
         e.preventDefault();
-        storage.set('preselect_expansion', { typeId: s.typeId, name: s.spots[0]?.name || '' });
-        const menu = document.querySelector('a#build_new_building');
-        if (menu) menu.click();
-        else openLightbox('/buildings/new');
+        if (st.kind === 'build') {
+          storage.set('preselect_expansion', { typeId: st.typeId, name: st.spot.name });
+          const menu = document.querySelector('a#build_new_building');
+          if (menu) menu.click();
+          else openLightbox('/buildings/new');
+        } else openLightbox(st.url);
       });
       row.append(a);
       wrap.append(row);
     });
     const dem = document.createElement('div');
-    dem.style.cssText = 'margin:4px 0';
+    dem.style.cssText = 'margin:6px 0';
     dem.innerHTML = `<small class="text-muted">Wat meldingen vragen (aantal meldingtypes): ${EXPANSION_DEMAND.map((d) => `${escapeHtml(d.label)} ${d.n}×`).join(' · ')}.</small>`;
     wrap.append(dem);
-    wrap.append(renderExpansionCosts());
+    const more = document.createElement('details');
+    more.innerHTML = '<summary style="cursor:pointer"><small>Kosten per voertuig en uitbreiding</small></summary>';
+    more.append(renderExpansionCosts());
+    wrap.append(more);
     const foot = document.createElement('small');
     foot.className = 'text-muted';
     foot.textContent =
-      'Regionaal: MICU 09-301/302, OvD-G 09-380/381, MMT 09-901 (UMC), motor 09-331…337, helikopter Zulu 80.1x. Plaatsen volgens RAVU (14 standplaatsen) en het forum-overzicht van de politie-basisteams (2018, kan wat verouderd zijn). Een nieuw gebouw heeft eigen voertuigen en personeel nodig (de eerste auto is vaak gratis).';
+      'Regionaal: MICU 09-301/302, OvD-G 09-380/381, MMT 09-901 (UMC), motor 09-331…337, helikopter Zulu 80.1x. Plaatsen volgens RAVU (14 standplaatsen) en het forum-overzicht van de politie-basisteams (2018, kan wat verouderd zijn).';
     wrap.append(foot);
     return wrap;
   }

@@ -2,7 +2,7 @@
 const { JSDOM } = require('jsdom');
 const path = require('path');
 const code = require('fs').readFileSync(path.join(__dirname, '..', 'meldkamerspel.user.js'), 'utf8');
-const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines };\n})();');
+const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps };\n})();');
 if (body === code) throw new Error('footer not found');
 const w = new JSDOM('<div id="mission_list"></div>', { url: 'https://www.meldkamerspel.com/', runScripts: 'outside-only' }).window;
 Object.assign(w, { GM_getValue: (k, d) => d, GM_setValue: () => {}, GM_registerMenuCommand: () => {}, GM_xmlhttpRequest: () => {}, unsafeWindow: w });
@@ -42,7 +42,9 @@ const upg = w.__mks.expansionUpgradeSteps([{ id: 1, caption: 'POL 42 Utrecht Noo
 const xbox = w.__mks.renderExpansion(xst, [...xst, xpol], 5000000);
 const gap = w.__mks.planExpansionOps([{ id: 5, caption: 'POL 44 Utrecht Zuid', building_type: 5, hiring_phase: 3, personal_count: 9 }], [{ id: 50, building_id: 5, caption: 'POL 44-02 DA Noodhulp' }], 1e12, {});
 const hint = w.__mks.busyHintLines({ police_cars: 1 }, [{ building_id: 1 }, { building_id: 4 }], [{ id: 1, caption: 'POL 42 Utrecht Noord', building_type: 5, level: 0 }, { id: 4, caption: 'POL 44 Utrecht Zuid', building_type: 5, level: 1 }]);
+const stp = w.__mks.expansionSteps(w.__mks.expansionStatus(xst, [...xst, xpol]), [{ id: 1, caption: 'POL 42 Utrecht Noord', building_type: 5, level: 1 }, { id: 2, caption: 'POL 44 Utrecht Zuid', building_type: 5, level: 0 }, { id: 3, caption: 'AWB 09-111 Utrecht Diakonessenhuis', building_type: 3, level: 1 }], [{ building_id: 1 }, { building_id: 2 }, { building_id: 3 }], 20000);
 const checks = {
+  stepsOrder: stp[0].kind === 'car' && stp[0].b.id === 1 && stp[1].kind === 'car' && stp[1].b.id === 3 && stp[2].kind === 'level' && stp[2].b.id === 2 && stp.slice(3).every((x) => x.kind === 'build') && stp[2].fits === false && stp[1].total === 10000 && stp.find((x) => !x.fits).n === 3,
   busyHint: hint.length === 1 && /2 politieauto/.test(hint[0]) && /1 gebouw is vol/.test(hint[0]) && /10\.000/.test(hint[0]),
   opsCloseGap: gap.renames.length === 1 && gap.renames[0].to === 'POL 44-01 DA Noodhulp',
   upgradeStep: upg.length === 1 && upg[0].cost === 10000 && w.__mks.expansionUpgradeSteps([{ id: 1, caption: 'POL 42 Utrecht Noord', building_type: 5, level: 1 }], [{ building_id: 1 }]).length === 0,
@@ -54,7 +56,7 @@ const checks = {
   buildPickerFillsName: bform.querySelector('#building_name').value.startsWith('POL 44 ') && /Marco Pololaan/.test(bform.textContent) && bform.querySelector('select:not(#building_building_type)').options.length > 3,
   expansionCounts: xs.find((x) => x.key === 'police').have === 1 && xs.find((x) => x.key === 'police').missing === 4 && xs.find((x) => x.key === 'ambulance').missing === 10 && xs.find((x) => x.key === 'me').missing === 1,
   expansionSkipsCovered: !xs.find((x) => x.key === 'police').spots.some((sp) => sp.name === 'Utrecht Noord') && xs.find((x) => x.key === 'police').spots[0].name === 'Utrecht Zuid' && xs.find((x) => x.key === 'ambulance').spots[0].name === 'Utrecht Diakonessenhuis',
-  expansionRenders: /Politiebureau/.test(xbox.textContent) && /Hoofdbureau/.test(xbox.textContent) && /Kaap Hoorndreef|Marco Pololaan/.test(xbox.textContent) && /Diakonessenhuis/.test(xbox.textContent) && /09-111/.test(xbox.textContent) && /MD 44/.test(xbox.textContent) && /OvD-P 1966/.test(xbox.textContent) && xbox.querySelectorAll('[data-mks-step="now"]').length === 1 && /1\/5/.test(xbox.textContent),
+  expansionRenders: /POL 44 Utrecht Zuid/.test(xbox.textContent) && /AWB 09-111 Utrecht Diakonessenhuis/.test(xbox.textContent) && /Marco Pololaan/.test(xbox.textContent) && /OvD-P 1966/.test(xbox.textContent) && /GOEDKOOPST|NIEUWE BUREAUS/.test(xbox.textContent) && xbox.querySelectorAll('[data-mks-step="now"]').length >= 1,
   finderRenders: /09-64/.test(box.textContent) && /nog niet gebouwd/.test(box.textContent) && /1\/\d+ op de officiële plek/.test(box.textContent),
   finderAbPosts: finRow('07')?.have === 1 && finRow('07')?.need === 1 && finRow('64')?.built === false && fin.owned.length === 2,
   finderAlias: w.__mks.vehicleFinderRows('sl', stations, []).rows.length > 0 && w.__mks.vehicleFinderRows('zzz', stations, []).rows.length === 0,
