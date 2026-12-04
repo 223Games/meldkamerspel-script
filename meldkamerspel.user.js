@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.26.1
+// @version      7.26.2
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -591,6 +591,9 @@
    * Per mission (once, highest count wins): names from "Missende voertuigen" or requirement keys you don't own.
    * `at` = mission location {lat, lng}: used to advise the home station closest to where you miss it.
    */
+  // Police and ambulance are tracked by the expansion plan, not as "specialists you miss" (older versions logged them by name)
+  const MISSED_IGNORE = /^(police_cars|ambulances|POL|AWB|Noodhulpeenhe\w*|Ambulances?|Zorgambulance\w*|Medium Care.*)$/i;
+
   function recordNotOwned(missionId, items, at = null) {
     if (!missionId || !items?.length) return;
     let entries;
@@ -603,7 +606,7 @@
     items.forEach((item) => {
       const count = parseInt(String(item).match(/^(\d+)/)?.[1] || '1', 10);
       const name = notOwnedName(item);
-      if (name) names[name] = Math.max(names[name] || 0, count);
+      if (name && !MISSED_IGNORE.test(name)) names[name] = Math.max(names[name] || 0, count);
     });
     entries[missionId] = { ts: entries[missionId]?.ts || Date.now(), names, at: at || entries[missionId]?.at || null };
     Object.keys(entries).forEach((id) => {
@@ -627,7 +630,9 @@
     const out = {};
     Object.values(entries).forEach(({ ts, names, at }) => {
       if (Date.now() - ts > NOT_OWNED_DAYS * 86400e3) return;
-      Object.keys(names || {}).forEach((name) => {
+      Object.keys(names || {})
+        .filter((name) => !MISSED_IGNORE.test(name))
+        .forEach((name) => {
         out[name] = out[name] || { missions: 0, at: [] };
         out[name].missions += 1;
         if (at) out[name].at.push(at);
@@ -647,7 +652,9 @@
     const stats = {};
     Object.values(entries).forEach(({ ts, names }) => {
       if (Date.now() - ts > NOT_OWNED_DAYS * 86400e3) return;
-      Object.keys(names || {}).forEach((name) => (stats[name] = (stats[name] || 0) + 1));
+      Object.keys(names || {})
+        .filter((name) => !MISSED_IGNORE.test(name))
+        .forEach((name) => (stats[name] = (stats[name] || 0) + 1));
     });
     return stats;
   }
@@ -694,8 +701,8 @@
     hazard_response_disinfection_large: { label: 'TS-GO', caption: /^TS-GO$/i, typeIds: ['142'], missing: /Grootschalige\s*Ontsmet|\bTS-GO\b/i, extension: true },
     // Police + ambulance (verified live Dec 2026): the missing text says "2 Noodhulpeenheden" (DA/DB Noodhulp, NH-O; type 22 = DA Noodhulp)
     // and "Ambulance" (type 16). Patient needs ("We benodigen: ambulance") are separate and not part of these requirements.
-    police_cars: { label: 'POL', caption: /Noodhulp|^NH-O$/i, typeIds: ['22'], missing: /Noodhulpeenhe|Politie(auto|bus)|Dienstauto/i, extension: true },
-    ambulances: { label: 'AWB', caption: /^(Ambulance|Zorgambulance|B-ambulance|MC-Ambulance|Medium Care)/i, typeIds: ['16'], missing: /^(Ambulance|Zorgambulance|Medium Care)/i, extension: true },
+    police_cars: { label: 'POL', caption: /Noodhulp|^NH-O$/i, typeIds: ['22'], missing: /Noodhulpeenhe|Politie(auto|bus)|Dienstauto/i },
+    ambulances: { label: 'AWB', caption: /^(Ambulance|Zorgambulance|B-ambulance|MC-Ambulance|Medium Care)/i, typeIds: ['16'], missing: /^(Ambulance|Zorgambulance|Medium Care)/i },
     battalion_chief_vehicles: {
       label: 'OvD-B',
       caption: /OVD/i,

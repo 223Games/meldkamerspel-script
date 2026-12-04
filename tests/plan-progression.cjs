@@ -21,6 +21,7 @@ m.recordNotOwned('6', ['1× Voorlichter'], { lat: 52.156, lng: 5.387 });
 m.recordNotOwned('7', ['1× Voorlichter (40%)'], { lat: 52.16, lng: 5.39 });
 // Not in the VRU reference: home learned from where it was missed
 m.recordNotOwned('8', ['1× Hoogwerker Zwaar'], { lat: 52.15, lng: 5.38 });
+m.recordNotOwned('9', ['10× police_cars', '5× POL', '1× Noodhulpeenheid', '1× Ambulance']);
 const stats = m.notOwnedStats();
 
 const station = { id: 1, caption: 'BRW 09-51 Driebergen-Rijsenburg', building_type: 0, level: 3, extensions: [], small_building: false, hiring_phase: 0 };
@@ -76,6 +77,7 @@ w.localStorage.setItem('mks_extras_status_since_v1', JSON.stringify({ 7: { fms: 
 const stuckNow = m.findStuckVehicles([{ id: 7, fms_real: 4, target_id: 222, caption: 'BRW 09-5034 TS' }]);
 
 const checks = {
+  policeNotLogged: !('police_cars' in stats) && !('POL' in stats) && !('Noodhulpeenheid' in stats) && !('Ambulance' in stats),
   rietOwnedRecognised: ownedRiet?.ownedAt.length === 2 && ownedRiet.shop?.typeId === 153 && !/GM-ICB/.test(ownedRiet.shop.name),
   noFalseStuckAlarm: stuckNow.length === 0,
   // Brandbase: rietkap on 09-06/37/58/61 → the built one (Werkhoven), not 09-51
