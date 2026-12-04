@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.23.0
+// @version      7.23.1
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -6288,7 +6288,7 @@ ${rows
   /* Police / ambulance buildings: naming, auto-rename, auto-hire, costs  */
   /* ------------------------------------------------------------------ */
 
-  /** Building name: "POL 42 Utrecht Noord", "AMB 09-111 Utrecht Diakonessenhuis", "POL ME Utrecht Centrum". */
+  /** Building name: "POL 42 Utrecht Noord", "AWB 09-111 Utrecht Diakonessenhuis", "POL ME Utrecht Centrum". */
   function expansionBuildingName(key, spot) {
     if (key === 'me') return `POL ME ${spot.name}`;
     if (key === 'police') {
@@ -6296,7 +6296,7 @@ ${rows
       return nr ? `POL ${nr} ${spot.name}` : `POL ${spot.name}`;
     }
     const first = callNumbers(spot)[0];
-    return first ? `AMB ${first} ${spot.name}` : `AMB ${spot.name}`;
+    return first ? `AWB ${first} ${spot.name}` : `AWB ${spot.name}`;
   }
 
   /** Real ambulance call numbers of a place ("09-111, 114, 115 (+ Sololance …)" -> ['09-111','09-114','09-115']). */
@@ -6305,11 +6305,11 @@ ${rows
     return [...list.matchAll(/(?:09-)?(\d{3})/g)].map((m) => `09-${m[1]}`);
   }
 
-  const EXPANSION_NAME_RE = /^(POL|AMB) /;
+  const EXPANSION_NAME_RE = /^(POL|AWB) /;
 
   /**
    * What to do for police/ambulance buildings (pure): rename vehicles that still carry the game's default name to
-   * "POL 42-01 DA Noodhulp" / "AMB 09-114 <type>", and start hiring where nobody is recruiting and crew is short.
+   * "POL 42-01 DA Noodhulp" / "AWB 09-114 <type>", and start hiring where nobody is recruiting and crew is short.
    * `done` = { hired: {buildingId: ts} } so a failed call is not repeated every few seconds.
    */
   function planExpansionOps(buildings, vehicles, now, done = {}) {
@@ -6319,20 +6319,20 @@ ${rows
       .filter((b) => EXPANSION_NAME_RE.test(b.caption || '') && EXPANSION_TYPES[b.building_type])
       .forEach((b) => {
         const own = vehicles.filter((v) => v.building_id === b.id);
-        const m = b.caption.match(/^(POL|AMB) (\S+)(?: (.*))?$/);
+        const m = b.caption.match(/^(POL|AWB) (\S+)(?: (.*))?$/);
         if (!m) return;
         const [, prefix, code, rest] = m;
         const key = EXPANSION_TYPES[b.building_type];
-        const spot = EXPANSION_PLAN.find((p) => p.key === key)?.spots.find((sp) => sp.name === (prefix === 'AMB' ? rest : code === 'ME' ? rest : (m[3] || '')));
-        const used = new Set(own.map((v) => (v.caption || '').match(/^(?:POL|AMB) (\S+?)(?:-(\d\d))? /)?.[0]).filter(Boolean));
-        const free = prefix === 'AMB' && spot ? callNumbers(spot).map((c) => `AMB ${c} `).filter((c) => !used.has(c)) : [];
+        const spot = EXPANSION_PLAN.find((p) => p.key === key)?.spots.find((sp) => sp.name === (prefix === 'AWB' ? rest : code === 'ME' ? rest : (m[3] || '')));
+        const used = new Set(own.map((v) => (v.caption || '').match(/^(?:POL|AWB) (\S+?)(?:-(\d\d))? /)?.[0]).filter(Boolean));
+        const free = prefix === 'AWB' && spot ? callNumbers(spot).map((c) => `AWB ${c} `).filter((c) => !used.has(c)) : [];
         let seq = own.length;
         own
           .filter((v) => !EXPANSION_NAME_RE.test(v.caption || ''))
           .forEach((v) => {
             const label = (v.caption || '').trim() || 'Voertuig';
             let to;
-            if (prefix === 'AMB' && free.length) to = `${free.shift()}${label}`;
+            if (prefix === 'AWB' && free.length) to = `${free.shift()}${label}`;
             else {
               do seq += 1;
               while (used.has(`${prefix} ${code}-${String(seq).padStart(2, '0')} `));
