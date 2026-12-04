@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.23.1
+// @version      7.24.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -6314,16 +6314,26 @@ ${rows
    */
   function planExpansionOps(buildings, vehicles, now, done = {}) {
     const renames = [];
+    const buildingRenames = [];
     const hires = [];
     buildings
-      .filter((b) => EXPANSION_NAME_RE.test(b.caption || '') && EXPANSION_TYPES[b.building_type])
+      .filter((b) => EXPANSION_TYPES[b.building_type])
       .forEach((b) => {
+        const key = EXPANSION_TYPES[b.building_type];
+        const spots = EXPANSION_PLAN.find((p) => p.key === key)?.spots || [];
+        let caption = (b.caption || '').trim();
+        if (!EXPANSION_NAME_RE.test(caption)) {
+          // Built with the game's default name ("Ambulance standplaats Utrecht Diakonessenhuis"): give it the VRU name
+          const spot = spots.find((sp) => caption.toLowerCase().endsWith(sp.name.toLowerCase()));
+          if (!spot) return;
+          caption = expansionBuildingName(key, spot);
+          buildingRenames.push({ id: b.id, from: b.caption, to: caption });
+        }
         const own = vehicles.filter((v) => v.building_id === b.id);
-        const m = b.caption.match(/^(POL|AWB) (\S+)(?: (.*))?$/);
+        const m = caption.match(/^(POL|AWB) (\S+)(?: (.*))?$/);
         if (!m) return;
         const [, prefix, code, rest] = m;
-        const key = EXPANSION_TYPES[b.building_type];
-        const spot = EXPANSION_PLAN.find((p) => p.key === key)?.spots.find((sp) => sp.name === (prefix === 'AWB' ? rest : code === 'ME' ? rest : (m[3] || '')));
+        const spot = spots.find((sp) => sp.name === (prefix === 'AWB' || code === 'ME' ? rest : m[3] || ''));
         const used = new Set(own.map((v) => (v.caption || '').match(/^(?:POL|AWB) (\S+?)(?:-(\d\d))? /)?.[0]).filter(Boolean));
         const free = prefix === 'AWB' && spot ? callNumbers(spot).map((c) => `AWB ${c} `).filter((c) => !used.has(c)) : [];
         let seq = own.length;
@@ -6341,11 +6351,22 @@ ${rows
             }
             renames.push({ id: v.id, from: v.caption, to });
           });
-        const crew = Math.max(2, own.length * 2);
+        // keep recruiting while there are not enough people for the cars plus a spare pair
+        const crew = own.length * 2 + 2;
         const last = done.hired?.[b.id] || 0;
         if (!b.hiring_phase && !b.hiring_automatic && (b.personal_count || 0) < crew && now - last > 6 * 3600e3) hires.push(b.id);
       });
-    return { renames, hires };
+    return { renames, buildingRenames, hires };
+  }
+
+  async function renameBuilding(id, name) {
+    const doc = await fetchDoc(`/buildings/${id}/edit`);
+    const form = doc.querySelector(`form[action="/buildings/${id}"]`);
+    if (!form) throw new Error('building edit form not found');
+    form.querySelector('[name="building[name]"]').value = name;
+    const res = await fetch(form.getAttribute('action'), { method: 'POST', body: new FormData(form), credentials: 'include' });
+    log(`Renamed building ${id} → ${name}`, res.status);
+    return res.ok;
   }
 
   let expansionOpsBusy = false;
@@ -6355,14 +6376,15 @@ ${rows
     try {
       const [buildings, vehicles] = await Promise.all([fetchJson('/api/buildings', { fresh: true }), fetchJson('/api/vehicles', { fresh: true })]);
       const done = storage.get('expansion_ops') || { hired: {} };
-      const { renames, hires } = planExpansionOps(buildings, vehicles, Date.now(), done);
+      const { renames, buildingRenames, hires } = planExpansionOps(buildings, vehicles, Date.now(), done);
+      for (const r of buildingRenames) await renameBuilding(r.id, r.to).catch((e) => log('building rename failed', e));
       for (const r of renames) await renameVehicle(r.id, r.to).catch((e) => log('rename failed', e));
       for (const id of hires) {
         done.hired[id] = Date.now();
         if (CONFIG.vru.autoHireDays) await fetch(`/buildings/${id}/hire_do/${CONFIG.vru.autoHireDays}`, { credentials: 'include' }).catch(() => {});
       }
       if (hires.length) storage.set('expansion_ops', done);
-      if (renames.length || hires.length) log(`Police/ambulance: ${renames.length} renamed, ${hires.length} hiring started`);
+      if (renames.length || buildingRenames.length || hires.length) log(`Police/ambulance: ${buildingRenames.length} buildings + ${renames.length} vehicles renamed, ${hires.length} hiring started`);
     } catch (e) {
       log('expansion ops', e);
     } finally {
@@ -6393,13 +6415,29 @@ ${rows
     extensions: 'Cel 25.000 (max 10) · Grote gevangenis 200.000 · Groot politiebureau 1.000.000 (+10 plekken) · LE-Dienst Infra 100.000 · Berger-K/G 150.000 · TEV 150.000',
   };
 
+  const AMBULANCE_COSTS = {
+    vehicles: [
+      ['Ambulance / B-ambulance / MC-Ambulance', '5.000', 'de basis'],
+      ['RR / DM-RR (Rapid Responder)', '2.500', 'goedkoopste extra eenheid, 1 persoon'],
+      ['OvD-G', '25.000', 'vanaf 8 standplaatsen + opleiding Officier van Dienst Geneeskunde'],
+      ['DA OVDG-RR', '27.500', '1 per 10 posten + opleiding'],
+      ['MICU', '30.000', '1 per 15 standplaatsen, 3 personen'],
+      ['GGB', '45.000', 'uitbreiding GGB (200.000, +2 plekken) + opleiding Geneeskundige bijstandsverlener, 6 personen'],
+      ['NHT', '15.000', 'zelfde uitbreiding + opleiding Noodhulpteam, 4–8 personen'],
+    ],
+    extensions: 'GGB 200.000 (+2 plekken) · Grote ambulancepost 1.000.000 (+10 plekken, 1 per 10 standplaatsen)',
+  };
+
   function renderExpansionCosts() {
     const wrap = document.createElement('div');
     wrap.innerHTML = `<small>
       <b>Per politiebureau verder uitbreiden</b> (kosten uit het spel):<br>
       Level omhoog (meer voertuigplekken): ${EXPANSION_COSTS.levels.map(([l, c]) => `level ${l} ${formatCredits(c)}`).join(' · ')}<br>
       ${EXPANSION_COSTS.vehicles.map(([n, p, note]) => `• <b>${escapeHtml(n)}</b> ${p} <span class="text-muted">(${escapeHtml(note)})</span>`).join('<br>')}<br>
-      <span class="text-muted">Uitbreidingen: ${escapeHtml(EXPANSION_COSTS.extensions)}.</span></small>`;
+      <span class="text-muted">Uitbreidingen: ${escapeHtml(EXPANSION_COSTS.extensions)}.</span><br>
+      <b>Per ambulancestandplaats</b> (level omhoog kost hetzelfde als bij politie):<br>
+      ${AMBULANCE_COSTS.vehicles.map(([n, p, note]) => `• <b>${escapeHtml(n)}</b> ${p} <span class="text-muted">(${escapeHtml(note)})</span>`).join('<br>')}<br>
+      <span class="text-muted">Uitbreidingen: ${escapeHtml(AMBULANCE_COSTS.extensions)}.</span></small>`;
     return wrap;
   }
   boot();

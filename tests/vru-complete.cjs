@@ -34,15 +34,17 @@ const bbox = bform.querySelector('select:not(#building_building_type)');
 bbox.value = '0';
 bbox.dispatchEvent(new w.Event('change', { bubbles: true }));
 const opsB = [{ id: 1, caption: 'POL 42 Utrecht Noord', building_type: 5, hiring_phase: 0, hiring_automatic: false, personal_count: 2 }, { id: 2, caption: 'AWB 09-111 Utrecht Diakonessenhuis', building_type: 3, hiring_phase: 0, personal_count: 9 }];
-const opsV = [{ id: 10, building_id: 1, caption: 'DA Noodhulp' }, { id: 11, building_id: 1, caption: 'POL 42-02 DB Noodhulp' }, { id: 12, building_id: 2, caption: 'Ambulance' }, { id: 13, building_id: 2, caption: 'AWB 09-111 Ambulance' }];
+opsB.push({ id: 3, caption: 'Ambulance standplaats Utrecht Diakonessenhuis', building_type: 3, hiring_phase: 0, personal_count: 3 });
+const opsV = [{ id: 10, building_id: 1, caption: 'DA Noodhulp' }, { id: 11, building_id: 1, caption: 'POL 42-02 DB Noodhulp' }, { id: 12, building_id: 2, caption: 'Ambulance' }, { id: 13, building_id: 2, caption: 'AWB 09-111 Ambulance' }, { id: 14, building_id: 3, caption: 'Ambulance' }];
 const ops = w.__mks.planExpansionOps(opsB, opsV, 1e12, {});
 const ops2 = w.__mks.planExpansionOps([{ ...opsB[0], personal_count: 4, hiring_phase: 3 }], opsV, 1e12, {});
 const xbox = w.__mks.renderExpansion(xst, [...xst, xpol], 5000000);
 const checks = {
   expansionNames: w.__mks.expansionBuildingName('police', { name: 'Utrecht Noord', calls: 'MD 42.xx' }) === 'POL 42 Utrecht Noord' && w.__mks.expansionBuildingName('me', { name: 'Utrecht Centrum' }) === 'POL ME Utrecht Centrum' && w.__mks.expansionBuildingName('ambulance', { name: 'Utrecht Diakonessenhuis', calls: '09-111, 114 (+ Sololance 09-340)' }) === 'AWB 09-111 Utrecht Diakonessenhuis',
-  opsRenamePolice: ops.renames.length === 2 && ops.renames.some((r) => r.id === 10 && r.to === 'POL 42-03 DA Noodhulp'),
+  opsRenamePolice: ops.renames.some((r) => r.id === 10 && r.to === 'POL 42-03 DA Noodhulp'),
   opsRenameAmbulance: ops.renames.some((r) => r.id === 12 && /^AWB 09-1\d\d Ambulance$/.test(r.to) && r.to !== 'AWB 09-111 Ambulance'),
-  opsHireWhenShort: ops.hires.join() === '1' && ops2.hires.length === 0,
+  opsBuildingRename: ops.buildingRenames.length === 1 && ops.buildingRenames[0].to === 'AWB 09-111 Utrecht Diakonessenhuis' && ops.renames.some((r) => r.id === 14 && r.to === 'AWB 09-111 Ambulance'),
+  opsHireWhenShort: ops.hires.includes(1) && ops.hires.includes(3) && ops2.hires.length === 0,
   buildPickerFillsName: bform.querySelector('#building_name').value.startsWith('POL 44 ') && /Marco Pololaan/.test(bform.textContent) && bform.querySelector('select:not(#building_building_type)').options.length > 3,
   expansionCounts: xs.find((x) => x.key === 'police').have === 1 && xs.find((x) => x.key === 'police').missing === 4 && xs.find((x) => x.key === 'ambulance').missing === 10 && xs.find((x) => x.key === 'me').missing === 1,
   expansionSkipsCovered: !xs.find((x) => x.key === 'police').spots.some((sp) => sp.name === 'Utrecht Noord') && xs.find((x) => x.key === 'police').spots[0].name === 'Utrecht Zuid' && xs.find((x) => x.key === 'ambulance').spots[0].name === 'Utrecht Diakonessenhuis',
