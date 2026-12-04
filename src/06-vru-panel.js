@@ -215,6 +215,7 @@
           })),
           section('🔎 Voertuig zoeken: waar hoort hij thuis?', renderVehicleFinder(fireStations, vehicles)),
           section('📋 Taken', renderTasks(tasks), (c) => ({ act: buttons(c, (t) => t === 'Claim').length })),
+          section('⚠️ Personeelstekorten', renderStaffing(buildings, vehicles), (c) => ({ act: staffingStatus(buildings, vehicles).filter((r) => r.short).length })),
           section('👥 Werving', renderHiring(fireStations), (c) => ({ act: buttons(c, (t) => /^\d+ dagen werven$/.test(t)).length })),
           section('🧭 Ontwikkelplan: politie, ambulance & brandweer', merged([['🚔🚑 Eerst: politie, ambulance & ME', renderExpansion(fireStations, buildings, balance, vehicles)], ['🚒 Brandweer & personeel', await renderPlan(balance)]]), (c) => ({
             act: c.querySelectorAll('[data-mks-step="now"]').length,
@@ -368,6 +369,35 @@
         wrap.append(row);
       });
       if (open.length > 15) wrap.append(el(`<small class="text-muted">+ ${open.length - 15} meer op de takenpagina</small>`));
+      return wrap;
+    }
+
+    /* ---- Staffing shortages (all post types) ---- */
+    function renderStaffing(buildings, vehicles) {
+      const wrap = el('');
+      const rows = staffingStatus(buildings, vehicles);
+      if (!rows.length) return el('<em>Alle posten hebben genoeg personeel voor hun voertuigen. ✅</em>');
+      const days = CONFIG.vru.autoHireDays || 3;
+      const idle = rows.filter((r) => !r.b.hiring_phase);
+      if (idle.length > 1) {
+        const all = actionButton(`Alle ${idle.length} posten zonder werving ${days} dagen laten werven`, async () => {
+          for (const r of idle) await fetch(`/buildings/${r.b.id}/hire_do/${days}`, { credentials: 'include' }).catch(() => {});
+          setTimeout(render, 500);
+        });
+        all.style.marginBottom = '6px';
+        wrap.append(all);
+      }
+      rows.forEach((r) => {
+        const row = el(`<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px">
+          <span>${r.short ? '🔴' : '🟠'} <b>${escapeHtml(r.b.caption.trim())}</b><br><small class="text-muted">${r.have} personeel · ${r.cars} voertuigen · ${r.short ? 'voertuig kan niet uitrukken' : 'geen reserve'} · nodig ${r.need} · ${r.b.hiring_phase ? `werving loopt (${r.b.hiring_phase}d)` : 'werving staat uit'}</small></span><span class="mks-staff-actions"></span></div>`);
+        const actions = row.querySelector('.mks-staff-actions');
+        if (!r.b.hiring_phase) actions.append(actionButton(`${days} dagen werven`, async () => (await fetch(`/buildings/${r.b.id}/hire_do/${days}`, { credentials: 'include' })).ok));
+        const direct = el(`<a class="btn btn-xs btn-default" target="_blank" href="/buildings/${r.b.id}/hire" title="Direct aannemen kost Coins, jij beslist">Direct (Coins)</a>`);
+        direct.style.marginLeft = '4px';
+        actions.append(direct);
+        wrap.append(row);
+      });
+      wrap.append(el('<small class="text-muted">🔴 minder personeel dan voertuigen · 🟠 onder 2 per voertuig voor politie/ambulance. Werving brengt personeel geleidelijk binnen; "Direct" opent de Coins-pagina, er wordt niets automatisch gekocht.</small>'));
       return wrap;
     }
 
