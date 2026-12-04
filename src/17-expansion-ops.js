@@ -154,7 +154,7 @@
    * "level" adds more (Groot politiebureau +10 slots, only 1 per 10 bureaus).
    */
   const EXPANSION_COSTS = {
-    levels: [['1', 10000], ['2', 60000], ['3', 160000], ['4', 260000], ['5', 360000]],
+    levels: [['1', 10000], ['2', 50000], ['3', 150000], ['4', 250000], ['5', 350000], ['6', 450000]],
     vehicles: [
       ['DA Noodhulp / DB Noodhulp / NH-O', '5.000 – 6.000', 'politieauto, de basis'],
       ['DB-Bike', '8.000', 'vanaf 6 bureaus, opleiding Biketeam'],

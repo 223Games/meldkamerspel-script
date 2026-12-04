@@ -190,7 +190,7 @@
         const what = key === 'police' ? 'DA Noodhulp' : 'Ambulance';
         if (count < slots) steps.push({ tier: 1, kind: 'car', b, key, cost: EXPANSION_CAR_PRICE, icon, title: b.caption, action: `2e ${what} kopen`, why: `plek vrij (${count}/${slots})`, url: `/buildings/${b.id}/vehicles/new` });
         else if (levelCost)
-          steps.push({ tier: 2, kind: 'level', b, key, cost: levelCost + EXPANSION_CAR_PRICE, icon, title: b.caption, action: `level ${(b.level || 0) + 1} + ${what}`, why: `plekken vol (${count}/${slots}): ${formatCredits(levelCost)} level + ${formatCredits(EXPANSION_CAR_PRICE)} auto`, url: `/buildings/${b.id}/expand` });
+          steps.push({ tier: 2, kind: 'level', b, key, cost: levelCost + EXPANSION_CAR_PRICE, icon, title: b.caption, action: `van level ${b.level || 0} naar level ${(b.level || 0) + 1} + ${what}`, why: `plekken vol (${count}/${slots}): ${formatCredits(levelCost)} level + ${formatCredits(EXPANSION_CAR_PRICE)} auto`, url: `/buildings/${b.id}/expand` });
       });
     status
       .filter((s) => s.missing > 0)

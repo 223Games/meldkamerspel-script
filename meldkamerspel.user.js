@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.29.0
+// @version      7.29.1
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -6281,7 +6281,7 @@ ${rows
         const what = key === 'police' ? 'DA Noodhulp' : 'Ambulance';
         if (count < slots) steps.push({ tier: 1, kind: 'car', b, key, cost: EXPANSION_CAR_PRICE, icon, title: b.caption, action: `2e ${what} kopen`, why: `plek vrij (${count}/${slots})`, url: `/buildings/${b.id}/vehicles/new` });
         else if (levelCost)
-          steps.push({ tier: 2, kind: 'level', b, key, cost: levelCost + EXPANSION_CAR_PRICE, icon, title: b.caption, action: `level ${(b.level || 0) + 1} + ${what}`, why: `plekken vol (${count}/${slots}): ${formatCredits(levelCost)} level + ${formatCredits(EXPANSION_CAR_PRICE)} auto`, url: `/buildings/${b.id}/expand` });
+          steps.push({ tier: 2, kind: 'level', b, key, cost: levelCost + EXPANSION_CAR_PRICE, icon, title: b.caption, action: `van level ${b.level || 0} naar level ${(b.level || 0) + 1} + ${what}`, why: `plekken vol (${count}/${slots}): ${formatCredits(levelCost)} level + ${formatCredits(EXPANSION_CAR_PRICE)} auto`, url: `/buildings/${b.id}/expand` });
       });
     status
       .filter((s) => s.missing > 0)
@@ -6534,7 +6534,7 @@ ${rows
    * "level" adds more (Groot politiebureau +10 slots, only 1 per 10 bureaus).
    */
   const EXPANSION_COSTS = {
-    levels: [['1', 10000], ['2', 60000], ['3', 160000], ['4', 260000], ['5', 360000]],
+    levels: [['1', 10000], ['2', 50000], ['3', 150000], ['4', 250000], ['5', 350000], ['6', 450000]],
     vehicles: [
       ['DA Noodhulp / DB Noodhulp / NH-O', '5.000 – 6.000', 'politieauto, de basis'],
       ['DB-Bike', '8.000', 'vanaf 6 bureaus, opleiding Biketeam'],
