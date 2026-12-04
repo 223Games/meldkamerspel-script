@@ -180,3 +180,24 @@
       })
       .filter((r) => r.cost && r.count >= r.slots);
   }
+
+  /**
+   * Dispatch hint when no police car / ambulance is free: how many you own, and whether a full building can get a second slot.
+   * `short` = categories still missing. Pure; returns HTML lines.
+   */
+  function busyHintLines(short, vehicles, buildings) {
+    const kinds = { police_cars: ['politieauto\'s', ['police']], ambulances: ['ambulances', ['ambulance']] };
+    const ups = expansionUpgradeSteps(buildings, vehicles);
+    return Object.keys(kinds)
+      .filter((k) => short[k])
+      .map((k) => {
+        const [label, keys] = kinds[k];
+        const owned = buildings.filter((b) => keys.includes(EXPANSION_TYPES[b.building_type]));
+        const cars = vehicles.filter((v) => owned.some((b) => b.id === v.building_id)).length;
+        const full = ups.filter((u) => keys.includes(EXPANSION_TYPES[u.b.building_type]));
+        const next = full.length ? Math.min(...full.map((u) => u.cost)) : 0;
+        return `💡 Je hebt ${cars} ${label}, allemaal bezet.${
+          full.length ? ` ${full.length} ${full.length === 1 ? 'gebouw is' : 'gebouwen zijn'} vol: level omhoog (vanaf ${formatCredits(next)}) + extra voertuig loont.` : ' Een extra voertuig of gebouw loont.'
+        }`;
+      });
+  }

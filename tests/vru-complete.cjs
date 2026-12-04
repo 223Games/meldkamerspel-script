@@ -2,7 +2,7 @@
 const { JSDOM } = require('jsdom');
 const path = require('path');
 const code = require('fs').readFileSync(path.join(__dirname, '..', 'meldkamerspel.user.js'), 'utf8');
-const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps };\n})();');
+const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines };\n})();');
 if (body === code) throw new Error('footer not found');
 const w = new JSDOM('<div id="mission_list"></div>', { url: 'https://www.meldkamerspel.com/', runScripts: 'outside-only' }).window;
 Object.assign(w, { GM_getValue: (k, d) => d, GM_setValue: () => {}, GM_registerMenuCommand: () => {}, GM_xmlhttpRequest: () => {}, unsafeWindow: w });
@@ -41,7 +41,9 @@ const ops2 = w.__mks.planExpansionOps([{ ...opsB[0], personal_count: 4, hiring_p
 const upg = w.__mks.expansionUpgradeSteps([{ id: 1, caption: 'POL 42 Utrecht Noord', building_type: 5, level: 0 }], [{ building_id: 1 }]);
 const xbox = w.__mks.renderExpansion(xst, [...xst, xpol], 5000000);
 const gap = w.__mks.planExpansionOps([{ id: 5, caption: 'POL 44 Utrecht Zuid', building_type: 5, hiring_phase: 3, personal_count: 9 }], [{ id: 50, building_id: 5, caption: 'POL 44-02 DA Noodhulp' }], 1e12, {});
+const hint = w.__mks.busyHintLines({ police_cars: 1 }, [{ building_id: 1 }, { building_id: 4 }], [{ id: 1, caption: 'POL 42 Utrecht Noord', building_type: 5, level: 0 }, { id: 4, caption: 'POL 44 Utrecht Zuid', building_type: 5, level: 1 }]);
 const checks = {
+  busyHint: hint.length === 1 && /2 politieauto/.test(hint[0]) && /1 gebouw is vol/.test(hint[0]) && /10\.000/.test(hint[0]),
   opsCloseGap: gap.renames.length === 1 && gap.renames[0].to === 'POL 44-01 DA Noodhulp',
   upgradeStep: upg.length === 1 && upg[0].cost === 10000 && w.__mks.expansionUpgradeSteps([{ id: 1, caption: 'POL 42 Utrecht Noord', building_type: 5, level: 1 }], [{ building_id: 1 }]).length === 0,
   expansionNames: w.__mks.expansionBuildingName('police', { name: 'Utrecht Noord', calls: 'MD 42.xx' }) === 'POL 42 Utrecht Noord' && w.__mks.expansionBuildingName('me', { name: 'Utrecht Centrum' }) === 'POL ME Utrecht Centrum' && w.__mks.expansionBuildingName('ambulance', { name: 'Utrecht Diakonessenhuis', calls: '09-111, 114 (+ Sololance 09-340)' }) === 'AWB 09-111 Utrecht Diakonessenhuis',

@@ -286,6 +286,10 @@
         const queued =
           CONFIG.queueBusyVehicles && Object.keys(short).length ? await queueBusyVehicles(short) : {};
         const resources = await selectForResources(typeId);
+        if (short.police_cars || short.ambulances) {
+          const [allVehicles, allBuildings] = await Promise.all([fetchJson('/api/vehicles'), fetchJson('/api/buildings')]);
+          busyHintLines(short, allVehicles, allBuildings).forEach((text) => resources.push({ ok: true, text }));
+        }
         recordShortage((doc.location?.pathname || '').match(/\/missions\/(\d+)/)?.[1], short, queued);
 
         renderResult(selected, short, notOwned, info, queued, resources, enRoute);

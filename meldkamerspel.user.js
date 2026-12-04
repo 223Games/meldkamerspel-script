@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.26.0
+// @version      7.26.1
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -804,6 +804,10 @@
         const queued =
           CONFIG.queueBusyVehicles && Object.keys(short).length ? await queueBusyVehicles(short) : {};
         const resources = await selectForResources(typeId);
+        if (short.police_cars || short.ambulances) {
+          const [allVehicles, allBuildings] = await Promise.all([fetchJson('/api/vehicles'), fetchJson('/api/buildings')]);
+          busyHintLines(short, allVehicles, allBuildings).forEach((text) => resources.push({ ok: true, text }));
+        }
         recordShortage((doc.location?.pathname || '').match(/\/missions\/(\d+)/)?.[1], short, queued);
 
         renderResult(selected, short, notOwned, info, queued, resources, enRoute);
@@ -6492,6 +6496,27 @@ ${rows
         return { b, count, slots, cost: next ? next[1] : 0 };
       })
       .filter((r) => r.cost && r.count >= r.slots);
+  }
+
+  /**
+   * Dispatch hint when no police car / ambulance is free: how many you own, and whether a full building can get a second slot.
+   * `short` = categories still missing. Pure; returns HTML lines.
+   */
+  function busyHintLines(short, vehicles, buildings) {
+    const kinds = { police_cars: ['politieauto\'s', ['police']], ambulances: ['ambulances', ['ambulance']] };
+    const ups = expansionUpgradeSteps(buildings, vehicles);
+    return Object.keys(kinds)
+      .filter((k) => short[k])
+      .map((k) => {
+        const [label, keys] = kinds[k];
+        const owned = buildings.filter((b) => keys.includes(EXPANSION_TYPES[b.building_type]));
+        const cars = vehicles.filter((v) => owned.some((b) => b.id === v.building_id)).length;
+        const full = ups.filter((u) => keys.includes(EXPANSION_TYPES[u.b.building_type]));
+        const next = full.length ? Math.min(...full.map((u) => u.cost)) : 0;
+        return `💡 Je hebt ${cars} ${label}, allemaal bezet.${
+          full.length ? ` ${full.length} ${full.length === 1 ? 'gebouw is' : 'gebouwen zijn'} vol: level omhoog (vanaf ${formatCredits(next)}) + extra voertuig loont.` : ' Een extra voertuig of gebouw loont.'
+        }`;
+      });
   }
   boot();
 })();
