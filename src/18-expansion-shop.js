@@ -120,6 +120,19 @@
       <small>👷 Personeel <b>${staff}</b> · nodig voor huidige voertuigen ${crew}${staff < crew ? ' ⚠️' : ''} · ${hiring} · plekken ${model.own}/${model.slots}${model.free ? ` (<b>${model.free} vrij</b>)` : ' (vol: level omhoog)'}</small>
       <table class="table table-condensed" style="margin:4px 0 0;background:transparent">${model.rows.map(rowHtml).join('')}</table>
       ${extraHtml ? `<div style="margin-top:6px"><b>Extra voertuigen</b> <small class="text-muted">(optioneel, niet standaard voor deze plek)</small></div><table class="table table-condensed" style="margin:2px 0 0;background:transparent">${extraHtml}</table>` : ''}`;
+    const force = doc.createElement('a');
+    force.href = '#';
+    force.className = 'btn btn-xs btn-warning';
+    force.style.marginTop = '6px';
+    force.textContent = '🔁 Alle voertuigen hier nu hernoemen';
+    force.addEventListener('click', async (e) => {
+      e.preventDefault();
+      force.textContent = 'Bezig…';
+      const n = await forceRenameExpansion(Number(buildingId)).catch(() => -1);
+      force.textContent = n < 0 ? 'Mislukt, probeer opnieuw' : `${n} hernoemd — pagina wordt ververst`;
+      if (n >= 0) setTimeout(() => doc.location.reload(), 1200);
+    });
+    box.append(force);
     const own = vehicles.filter((v) => String(v.building_id) === buildingId);
     box.querySelectorAll('.mks-exp-buy').forEach((btn) =>
       btn.addEventListener('click', (e) => {

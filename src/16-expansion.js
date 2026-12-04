@@ -220,15 +220,27 @@
     const status = expansionStatus(stations, buildings);
     status.filter((s) => s.missing === 0).forEach((s) => recordAchievements([`expansion_${s.key}`]));
     const steps = expansionSteps(status, buildings, vehicles, balance);
+    const forceAll = document.createElement('a');
+    forceAll.href = '#';
+    forceAll.className = 'btn btn-xs btn-warning';
+    forceAll.style.marginBottom = '8px';
+    forceAll.textContent = '🔁 Alle politie- en ambulancevoertuigen nu hernoemen';
+    forceAll.addEventListener('click', async (e) => {
+      e.preventDefault();
+      forceAll.textContent = 'Bezig…';
+      const n = await forceRenameExpansion().catch(() => -1);
+      forceAll.textContent = n < 0 ? 'Mislukt, probeer opnieuw' : `${n} hernoemd`;
+    });
+    wrap.append(forceAll);
     if (!steps.length) {
-      wrap.innerHTML = '<small class="text-muted">Politie, ambulance en ME staan op het streefaantal. Volgende stap: brandweer-extra (drone, rietkap, blusrobot): die leveren nu pas echt op.</small>';
+      wrap.insertAdjacentHTML('beforeend', '<div><small class="text-muted">Politie, ambulance en ME staan op het streefaantal. Volgende stap: brandweer-extra (drone, rietkap, blusrobot): die leveren nu pas echt op.</small></div>');
       return wrap;
     }
     const first = steps.find((st) => !st.fits);
     const afford = steps.filter((st) => st.fits).length;
-    wrap.innerHTML = `<div style="margin-bottom:8px"><b style="font-size:15px">Volgorde: goedkoop en veel opbrengst eerst</b><br><small class="text-muted">Politieauto's worden in 2685 meldingtypes gevraagd en je hebt er nu per bureau maar 1. ${
+    wrap.insertAdjacentHTML('beforeend', `<div style="margin-bottom:8px"><b style="font-size:15px">Volgorde: goedkoop en veel opbrengst eerst</b><br><small class="text-muted">Politieauto's worden in 2685 meldingtypes gevraagd en je hebt er nu per bureau maar 1. ${
       balance != null ? `Budget ${formatCredits(balance)}: ${afford} van ${steps.length} stappen passen er nu in.` : ''
-    }</small></div>`;
+    }</small></div>`);
     let lastTier = 0;
     steps.forEach((st) => {
       if (st.tier !== lastTier) {

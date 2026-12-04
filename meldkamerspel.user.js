@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.28.0
+// @version      7.29.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -6311,15 +6311,27 @@ ${rows
     const status = expansionStatus(stations, buildings);
     status.filter((s) => s.missing === 0).forEach((s) => recordAchievements([`expansion_${s.key}`]));
     const steps = expansionSteps(status, buildings, vehicles, balance);
+    const forceAll = document.createElement('a');
+    forceAll.href = '#';
+    forceAll.className = 'btn btn-xs btn-warning';
+    forceAll.style.marginBottom = '8px';
+    forceAll.textContent = '🔁 Alle politie- en ambulancevoertuigen nu hernoemen';
+    forceAll.addEventListener('click', async (e) => {
+      e.preventDefault();
+      forceAll.textContent = 'Bezig…';
+      const n = await forceRenameExpansion().catch(() => -1);
+      forceAll.textContent = n < 0 ? 'Mislukt, probeer opnieuw' : `${n} hernoemd`;
+    });
+    wrap.append(forceAll);
     if (!steps.length) {
-      wrap.innerHTML = '<small class="text-muted">Politie, ambulance en ME staan op het streefaantal. Volgende stap: brandweer-extra (drone, rietkap, blusrobot): die leveren nu pas echt op.</small>';
+      wrap.insertAdjacentHTML('beforeend', '<div><small class="text-muted">Politie, ambulance en ME staan op het streefaantal. Volgende stap: brandweer-extra (drone, rietkap, blusrobot): die leveren nu pas echt op.</small></div>');
       return wrap;
     }
     const first = steps.find((st) => !st.fits);
     const afford = steps.filter((st) => st.fits).length;
-    wrap.innerHTML = `<div style="margin-bottom:8px"><b style="font-size:15px">Volgorde: goedkoop en veel opbrengst eerst</b><br><small class="text-muted">Politieauto's worden in 2685 meldingtypes gevraagd en je hebt er nu per bureau maar 1. ${
+    wrap.insertAdjacentHTML('beforeend', `<div style="margin-bottom:8px"><b style="font-size:15px">Volgorde: goedkoop en veel opbrengst eerst</b><br><small class="text-muted">Politieauto's worden in 2685 meldingtypes gevraagd en je hebt er nu per bureau maar 1. ${
       balance != null ? `Budget ${formatCredits(balance)}: ${afford} van ${steps.length} stappen passen er nu in.` : ''
-    }</small></div>`;
+    }</small></div>`);
     let lastTier = 0;
     steps.forEach((st) => {
       if (st.tier !== lastTier) {
@@ -6394,12 +6406,12 @@ ${rows
    * "POL 42-01 DA Noodhulp" / "AWB 09-114 <type>", and start hiring where nobody is recruiting and crew is short.
    * `done` = { hired: {buildingId: ts} } so a failed call is not repeated every few seconds.
    */
-  function planExpansionOps(buildings, vehicles, now, done = {}) {
+  function planExpansionOps(buildings, vehicles, now, done = {}, { force = false, onlyBuildingId = null } = {}) {
     const renames = [];
     const buildingRenames = [];
     const hires = [];
     buildings
-      .filter((b) => EXPANSION_TYPES[b.building_type])
+      .filter((b) => EXPANSION_TYPES[b.building_type] && (!onlyBuildingId || b.id === onlyBuildingId))
       .forEach((b) => {
         const key = EXPANSION_TYPES[b.building_type];
         const spots = EXPANSION_PLAN.find((p) => p.key === key)?.spots || [];
@@ -6416,6 +6428,25 @@ ${rows
         if (!m) return;
         const [, prefix, code, rest] = m;
         const spot = spots.find((sp) => sp.name === (prefix === 'AWB' || code === 'ME' ? rest : m[3] || ''));
+        if (force) {
+          // Forced: rename every vehicle of this building from scratch, using the game's own type name as label
+          const label = (v) => (v.vehicle_type_caption || (v.caption || '').replace(/^(POL|AWB) \S+ /, '')).trim() || 'Voertuig';
+          const sorted = [...own].sort((x, y) => x.id - y.id);
+          const pools = { amb: spot && prefix === 'AWB' ? callNumbers(spot) : [], rr: spot && prefix === 'AWB' ? soloNumbers(spot) : [] };
+          let n = 0;
+          sorted.forEach((v) => {
+            let to;
+            const solo = /^(RR|DM-RR)/.test(label(v));
+            const pool = solo ? pools.rr : pools.amb;
+            if (prefix === 'AWB' && pool.length) to = `AWB ${pool.shift()} ${label(v)}`;
+            else {
+              n += 1;
+              to = `${prefix} ${code}-${String(n).padStart(2, '0')} ${label(v)}`;
+            }
+            if (to !== v.caption) renames.push({ id: v.id, from: v.caption, to });
+          });
+          return;
+        }
         const used = new Set(own.map((v) => (v.caption || '').match(/^(?:POL|AWB) (\S+?)(?:-(\d\d))? /)?.[0]).filter(Boolean));
         const free = prefix === 'AWB' && spot ? callNumbers(spot).map((c) => `AWB ${c} `).filter((c) => !used.has(c)) : [];
         // Numbered POL vehicles ("POL 44-02 DA Noodhulp"): close gaps so the first one is -01 (an older version started at -02)
@@ -6449,6 +6480,15 @@ ${rows
         if (!b.hiring_phase && !b.hiring_automatic && (b.personal_count || 0) < crew && now - last > 6 * 3600e3) hires.push(b.id);
       });
     return { renames, buildingRenames, hires };
+  }
+
+  /** Rename now (button): all police/ambulance vehicles, or only those of one building. Returns the number renamed. */
+  async function forceRenameExpansion(onlyBuildingId = null) {
+    const [buildings, vehicles] = await Promise.all([fetchJson('/api/buildings', { fresh: true }), fetchJson('/api/vehicles', { fresh: true })]);
+    const { renames, buildingRenames } = planExpansionOps(buildings, vehicles, Date.now(), {}, { force: true, onlyBuildingId });
+    for (const r of buildingRenames) await renameBuilding(r.id, r.to).catch((e) => log('building rename failed', e));
+    for (const r of renames) await renameVehicle(r.id, r.to).catch((e) => log('rename failed', e));
+    return renames.length + buildingRenames.length;
   }
 
   async function renameBuilding(id, name) {
@@ -6691,6 +6731,19 @@ ${rows
       <small>👷 Personeel <b>${staff}</b> · nodig voor huidige voertuigen ${crew}${staff < crew ? ' ⚠️' : ''} · ${hiring} · plekken ${model.own}/${model.slots}${model.free ? ` (<b>${model.free} vrij</b>)` : ' (vol: level omhoog)'}</small>
       <table class="table table-condensed" style="margin:4px 0 0;background:transparent">${model.rows.map(rowHtml).join('')}</table>
       ${extraHtml ? `<div style="margin-top:6px"><b>Extra voertuigen</b> <small class="text-muted">(optioneel, niet standaard voor deze plek)</small></div><table class="table table-condensed" style="margin:2px 0 0;background:transparent">${extraHtml}</table>` : ''}`;
+    const force = doc.createElement('a');
+    force.href = '#';
+    force.className = 'btn btn-xs btn-warning';
+    force.style.marginTop = '6px';
+    force.textContent = '🔁 Alle voertuigen hier nu hernoemen';
+    force.addEventListener('click', async (e) => {
+      e.preventDefault();
+      force.textContent = 'Bezig…';
+      const n = await forceRenameExpansion(Number(buildingId)).catch(() => -1);
+      force.textContent = n < 0 ? 'Mislukt, probeer opnieuw' : `${n} hernoemd — pagina wordt ververst`;
+      if (n >= 0) setTimeout(() => doc.location.reload(), 1200);
+    });
+    box.append(force);
     const own = vehicles.filter((v) => String(v.building_id) === buildingId);
     box.querySelectorAll('.mks-exp-buy').forEach((btn) =>
       btn.addEventListener('click', (e) => {

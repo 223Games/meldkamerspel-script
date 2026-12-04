@@ -26,12 +26,12 @@
    * "POL 42-01 DA Noodhulp" / "AWB 09-114 <type>", and start hiring where nobody is recruiting and crew is short.
    * `done` = { hired: {buildingId: ts} } so a failed call is not repeated every few seconds.
    */
-  function planExpansionOps(buildings, vehicles, now, done = {}) {
+  function planExpansionOps(buildings, vehicles, now, done = {}, { force = false, onlyBuildingId = null } = {}) {
     const renames = [];
     const buildingRenames = [];
     const hires = [];
     buildings
-      .filter((b) => EXPANSION_TYPES[b.building_type])
+      .filter((b) => EXPANSION_TYPES[b.building_type] && (!onlyBuildingId || b.id === onlyBuildingId))
       .forEach((b) => {
         const key = EXPANSION_TYPES[b.building_type];
         const spots = EXPANSION_PLAN.find((p) => p.key === key)?.spots || [];
@@ -48,6 +48,25 @@
         if (!m) return;
         const [, prefix, code, rest] = m;
         const spot = spots.find((sp) => sp.name === (prefix === 'AWB' || code === 'ME' ? rest : m[3] || ''));
+        if (force) {
+          // Forced: rename every vehicle of this building from scratch, using the game's own type name as label
+          const label = (v) => (v.vehicle_type_caption || (v.caption || '').replace(/^(POL|AWB) \S+ /, '')).trim() || 'Voertuig';
+          const sorted = [...own].sort((x, y) => x.id - y.id);
+          const pools = { amb: spot && prefix === 'AWB' ? callNumbers(spot) : [], rr: spot && prefix === 'AWB' ? soloNumbers(spot) : [] };
+          let n = 0;
+          sorted.forEach((v) => {
+            let to;
+            const solo = /^(RR|DM-RR)/.test(label(v));
+            const pool = solo ? pools.rr : pools.amb;
+            if (prefix === 'AWB' && pool.length) to = `AWB ${pool.shift()} ${label(v)}`;
+            else {
+              n += 1;
+              to = `${prefix} ${code}-${String(n).padStart(2, '0')} ${label(v)}`;
+            }
+            if (to !== v.caption) renames.push({ id: v.id, from: v.caption, to });
+          });
+          return;
+        }
         const used = new Set(own.map((v) => (v.caption || '').match(/^(?:POL|AWB) (\S+?)(?:-(\d\d))? /)?.[0]).filter(Boolean));
         const free = prefix === 'AWB' && spot ? callNumbers(spot).map((c) => `AWB ${c} `).filter((c) => !used.has(c)) : [];
         // Numbered POL vehicles ("POL 44-02 DA Noodhulp"): close gaps so the first one is -01 (an older version started at -02)
@@ -81,6 +100,15 @@
         if (!b.hiring_phase && !b.hiring_automatic && (b.personal_count || 0) < crew && now - last > 6 * 3600e3) hires.push(b.id);
       });
     return { renames, buildingRenames, hires };
+  }
+
+  /** Rename now (button): all police/ambulance vehicles, or only those of one building. Returns the number renamed. */
+  async function forceRenameExpansion(onlyBuildingId = null) {
+    const [buildings, vehicles] = await Promise.all([fetchJson('/api/buildings', { fresh: true }), fetchJson('/api/vehicles', { fresh: true })]);
+    const { renames, buildingRenames } = planExpansionOps(buildings, vehicles, Date.now(), {}, { force: true, onlyBuildingId });
+    for (const r of buildingRenames) await renameBuilding(r.id, r.to).catch((e) => log('building rename failed', e));
+    for (const r of renames) await renameVehicle(r.id, r.to).catch((e) => log('rename failed', e));
+    return renames.length + buildingRenames.length;
   }
 
   async function renameBuilding(id, name) {
