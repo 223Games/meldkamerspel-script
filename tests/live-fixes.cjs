@@ -188,6 +188,7 @@ w.eval('const GM_getValue=window.GM_getValue,GM_setValue=window.GM_setValue,GM_r
     brushRecognised: brushSelected.join() === '52' && !/brush/.test(brushText),
     rietMissingText: (() => { const r = w.__mks.parseMissingVehicles('Missende voertuigen: 1 DB-RI of RIA, 1 DB-VI of VIA'); return r.missing.thatched_firefighting === 1 && r.missing.livestock_hoist === 1 && !r.unknown.length; })(),
     abMissingText: (() => { const r = w.__mks.parseMissingVehicles('Missende voertuigen: 1 Hoofd Officier van Dienst, 1 AB'); return r.missing.mobile_air_vehicles === 1 && !r.unknown.length; })(),
+    policeAmbulanceMissingText: (() => { const r = w.__mks.parseMissingVehicles('Missende voertuigen: 1 Hulpverleningsvoertuig, 1 Noodhulpeenheid, 2 Noodhulpeenheden, 1 Ambulance'); return r.missing.heavy_rescue_vehicles === 1 && r.missing.police_cars === 3 && r.missing.ambulances === 1 && !r.unknown.length; })(),
     newCategoriesMissingText: (() => { const r = w.__mks.parseMissingVehicles('Missende voertuigen: 1 Voorlichter, 1 Drone, 2 Schuimblusvoertuigen'); return r.missing.spokesman === 1 && r.missing.drone_fire === 1 && r.missing.foam === 2 && !r.unknown.length; })(),
     woMissingText: (() => { const r = w.__mks.parseMissingVehicles('Missende voertuigen: 1 Waterongevallenvoertuig / Oppervlaktereddingsteam'); return r.missing.diver_units === 1 && !r.unknown.length; })(),
     natuurbrandMissingText: w.__mks.parseMissingVehicles('Missende voertuigen: 1 Natuurbrandbestrijdingsvoertuig, 2 Tankautospuiten').missing.brush_trucks === 1,

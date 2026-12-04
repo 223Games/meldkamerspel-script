@@ -42,6 +42,8 @@
     hazmat_vehicles: 'AGS',
     gwmess: 'VEB',
     mobile_air_vehicles: 'AB',
+    police_cars: 'POL',
+    ambulances: 'AWB',
   };
   const formatNeeds = (needs) =>
     Object.entries(needs)
