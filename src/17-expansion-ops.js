@@ -210,6 +210,23 @@
   }
 
   /**
+   * Posts (fire, police, ambulance) that own more vehicles than staff: those vehicles cannot be alerted
+   * ("geen geschikt personeel"). Pure; returns HTML lines, worst shortage first.
+   */
+  function staffingLines(buildings, vehicles) {
+    const types = new Set([0, 17, 3, 13, 5, 18, 11]);
+    return buildings
+      .filter((b) => types.has(b.building_type))
+      .map((b) => ({ b, cars: vehicles.filter((v) => v.building_id === b.id).length }))
+      .filter((r) => r.cars > (r.b.personal_count || 0))
+      .sort((x, y) => y.cars - (y.b.personal_count || 0) - (x.cars - (x.b.personal_count || 0)))
+      .map(({ b, cars }) => {
+        const hiring = b.hiring_phase ? `werving loopt (${b.hiring_phase}d), personeel komt geleidelijk` : '⚠️ werving staat uit, zet werven aan';
+        return `👥 ${escapeHtml(b.caption.trim())}: ${b.personal_count || 0} personeel voor ${cars} voertuigen — ${hiring}.`;
+      });
+  }
+
+  /**
    * Dispatch hint when no police car / ambulance is free: how many you own, and whether a full building can get a second slot.
    * `short` = categories still missing. Pure; returns HTML lines.
    */

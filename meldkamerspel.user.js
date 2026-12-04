@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.29.1
+// @version      7.30.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -812,9 +812,11 @@
         const queued =
           CONFIG.queueBusyVehicles && Object.keys(short).length ? await queueBusyVehicles(short) : {};
         const resources = await selectForResources(typeId);
-        if (short.police_cars || short.ambulances) {
+        const noStaff = /geen geschikt personeel/i.test(doc.body?.textContent || '');
+        if (short.police_cars || short.ambulances || noStaff) {
           const [allVehicles, allBuildings] = await Promise.all([fetchJson('/api/vehicles'), fetchJson('/api/buildings')]);
-          busyHintLines(short, allVehicles, allBuildings).forEach((text) => resources.push({ ok: true, text }));
+          if (short.police_cars || short.ambulances) busyHintLines(short, allVehicles, allBuildings).forEach((text) => resources.push({ ok: true, text }));
+          if (noStaff) staffingLines(allBuildings, allVehicles).slice(0, 5).forEach((text) => resources.push({ ok: false, text }));
         }
         recordShortage((doc.location?.pathname || '').match(/\/missions\/(\d+)/)?.[1], short, queued);
 
@@ -6587,6 +6589,23 @@ ${rows
         return { b, count, slots, cost: next ? next[1] : 0 };
       })
       .filter((r) => r.cost && r.count >= r.slots);
+  }
+
+  /**
+   * Posts (fire, police, ambulance) that own more vehicles than staff: those vehicles cannot be alerted
+   * ("geen geschikt personeel"). Pure; returns HTML lines, worst shortage first.
+   */
+  function staffingLines(buildings, vehicles) {
+    const types = new Set([0, 17, 3, 13, 5, 18, 11]);
+    return buildings
+      .filter((b) => types.has(b.building_type))
+      .map((b) => ({ b, cars: vehicles.filter((v) => v.building_id === b.id).length }))
+      .filter((r) => r.cars > (r.b.personal_count || 0))
+      .sort((x, y) => y.cars - (y.b.personal_count || 0) - (x.cars - (x.b.personal_count || 0)))
+      .map(({ b, cars }) => {
+        const hiring = b.hiring_phase ? `werving loopt (${b.hiring_phase}d), personeel komt geleidelijk` : '⚠️ werving staat uit, zet werven aan';
+        return `👥 ${escapeHtml(b.caption.trim())}: ${b.personal_count || 0} personeel voor ${cars} voertuigen — ${hiring}.`;
+      });
   }
 
   /**

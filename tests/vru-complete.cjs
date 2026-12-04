@@ -2,7 +2,7 @@
 const { JSDOM } = require('jsdom');
 const path = require('path');
 const code = require('fs').readFileSync(path.join(__dirname, '..', 'meldkamerspel.user.js'), 'utf8');
-const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion };\n})();');
+const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines };\n})();');
 if (body === code) throw new Error('footer not found');
 const w = new JSDOM('<div id="mission_list"></div>', { url: 'https://www.meldkamerspel.com/', runScripts: 'outside-only' }).window;
 Object.assign(w, { GM_getValue: (k, d) => d, GM_setValue: () => {}, GM_registerMenuCommand: () => {}, GM_xmlhttpRequest: () => {}, unsafeWindow: w });
@@ -51,7 +51,12 @@ const fr = w.__mks.planExpansionOps(
   [{ id: 10, building_id: 1, caption: 'DA Noodhulp', vehicle_type_caption: 'DA Noodhulp' }, { id: 11, building_id: 1, caption: 'POL 42-05 Mijn auto', vehicle_type_caption: 'DB Noodhulp' }, { id: 12, building_id: 3, caption: 'Ambulance 1', vehicle_type_caption: 'Ambulance' }, { id: 13, building_id: 3, caption: 'AWB 09-111 Ambulance', vehicle_type_caption: 'Ambulance' }, { id: 14, building_id: 3, caption: 'x', vehicle_type_caption: 'RR' }],
   1e12, {}, { force: true },
 );
+const sl = w.__mks.staffingLines(
+  [{ id: 1, caption: 'POL 44 Utrecht Zuid', building_type: 5, personal_count: 2, hiring_phase: 3 }, { id: 2, caption: 'AWB 09-111 X', building_type: 3, personal_count: 3, hiring_phase: 0 }],
+  [{ building_id: 1 }, { building_id: 1 }, { building_id: 1 }, { building_id: 2 }],
+);
 const checks = {
+  staffingLines: sl.length === 1 && /POL 44 Utrecht Zuid: 2 personeel voor 3 voertuigen/.test(sl[0]) && /werving loopt/.test(sl[0]),
   forceRename: fr.renames.length === 5 && fr.renames.find((r) => r.id === 10).to === 'POL 42-01 DA Noodhulp' && fr.renames.find((r) => r.id === 11).to === 'POL 42-02 DB Noodhulp' && fr.renames.find((r) => r.id === 12).to === 'AWB 09-111 Ambulance' && fr.renames.find((r) => r.id === 13).to === 'AWB 09-114 Ambulance' && fr.renames.find((r) => r.id === 14).to === 'AWB 09-340 RR',
   shopPolice: shopPol.rows.length === 2 && shopPol.rows[0].state === 'present' && shopPol.rows[1].name === 'POL 42-02 DA Noodhulp' && shopPol.rows[1].state === 'buy' && shopPol.free === 1,
   shopAmbulance: shopAmb.rows[0].name === 'AWB 09-111 Ambulance' && shopAmb.rows[0].state === 'present' && shopAmb.rows[1].name === 'AWB 09-114 Ambulance' && shopAmb.rows[1].state === 'buy' && shopAmb.rows[2].state === 'noslot' && shopAmb.rows.some((r) => r.name === 'AWB 09-340 RR') && shopAmb.rows.some((r) => r.name === 'AWB 09-347 RR') && shopAmb.extras.some((e) => e.name === 'MICU' && e.locked),

@@ -293,9 +293,11 @@
         const queued =
           CONFIG.queueBusyVehicles && Object.keys(short).length ? await queueBusyVehicles(short) : {};
         const resources = await selectForResources(typeId);
-        if (short.police_cars || short.ambulances) {
+        const noStaff = /geen geschikt personeel/i.test(doc.body?.textContent || '');
+        if (short.police_cars || short.ambulances || noStaff) {
           const [allVehicles, allBuildings] = await Promise.all([fetchJson('/api/vehicles'), fetchJson('/api/buildings')]);
-          busyHintLines(short, allVehicles, allBuildings).forEach((text) => resources.push({ ok: true, text }));
+          if (short.police_cars || short.ambulances) busyHintLines(short, allVehicles, allBuildings).forEach((text) => resources.push({ ok: true, text }));
+          if (noStaff) staffingLines(allBuildings, allVehicles).slice(0, 5).forEach((text) => resources.push({ ok: false, text }));
         }
         recordShortage((doc.location?.pathname || '').match(/\/missions\/(\d+)/)?.[1], short, queued);
 
