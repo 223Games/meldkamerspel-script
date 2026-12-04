@@ -40,10 +40,12 @@ const ops = w.__mks.planExpansionOps(opsB, opsV, 1e12, {});
 const ops2 = w.__mks.planExpansionOps([{ ...opsB[0], personal_count: 4, hiring_phase: 3 }], opsV, 1e12, {});
 const upg = w.__mks.expansionUpgradeSteps([{ id: 1, caption: 'POL 42 Utrecht Noord', building_type: 5, level: 0 }], [{ building_id: 1 }]);
 const xbox = w.__mks.renderExpansion(xst, [...xst, xpol], 5000000);
+const gap = w.__mks.planExpansionOps([{ id: 5, caption: 'POL 44 Utrecht Zuid', building_type: 5, hiring_phase: 3, personal_count: 9 }], [{ id: 50, building_id: 5, caption: 'POL 44-02 DA Noodhulp' }], 1e12, {});
 const checks = {
+  opsCloseGap: gap.renames.length === 1 && gap.renames[0].to === 'POL 44-01 DA Noodhulp',
   upgradeStep: upg.length === 1 && upg[0].cost === 10000 && w.__mks.expansionUpgradeSteps([{ id: 1, caption: 'POL 42 Utrecht Noord', building_type: 5, level: 1 }], [{ building_id: 1 }]).length === 0,
   expansionNames: w.__mks.expansionBuildingName('police', { name: 'Utrecht Noord', calls: 'MD 42.xx' }) === 'POL 42 Utrecht Noord' && w.__mks.expansionBuildingName('me', { name: 'Utrecht Centrum' }) === 'POL ME Utrecht Centrum' && w.__mks.expansionBuildingName('ambulance', { name: 'Utrecht Diakonessenhuis', calls: '09-111, 114 (+ Sololance 09-340)' }) === 'AWB 09-111 Utrecht Diakonessenhuis',
-  opsRenamePolice: ops.renames.some((r) => r.id === 10 && r.to === 'POL 42-03 DA Noodhulp'),
+  opsRenamePolice: ops.renames.some((r) => r.id === 10 && r.to === 'POL 42-02 DA Noodhulp'),
   opsRenameAmbulance: ops.renames.some((r) => r.id === 12 && /^AWB 09-1\d\d Ambulance$/.test(r.to) && r.to !== 'AWB 09-111 Ambulance'),
   opsBuildingRename: ops.buildingRenames.length === 1 && ops.buildingRenames[0].to === 'AWB 09-111 Utrecht Diakonessenhuis' && ops.renames.some((r) => r.id === 14 && r.to === 'AWB 09-111 Ambulance'),
   opsHireWhenShort: ops.hires.includes(1) && ops.hires.includes(3) && ops2.hires.length === 0,

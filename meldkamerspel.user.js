@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.25.0
+// @version      7.25.1
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -6357,7 +6357,19 @@ ${rows
         const spot = spots.find((sp) => sp.name === (prefix === 'AWB' || code === 'ME' ? rest : m[3] || ''));
         const used = new Set(own.map((v) => (v.caption || '').match(/^(?:POL|AWB) (\S+?)(?:-(\d\d))? /)?.[0]).filter(Boolean));
         const free = prefix === 'AWB' && spot ? callNumbers(spot).map((c) => `AWB ${c} `).filter((c) => !used.has(c)) : [];
-        let seq = own.length;
+        // Numbered POL vehicles ("POL 44-02 DA Noodhulp"): close gaps so the first one is -01 (an older version started at -02)
+        const numbered = own
+          .map((v) => ({ v, m: (v.caption || '').match(new RegExp(`^${prefix} ${code}-(\\d\\d) (.*)$`)) }))
+          .filter((x) => x.m)
+          .sort((x, y) => Number(x.m[1]) - Number(y.m[1]));
+        let seq = 0;
+        if (prefix === 'POL') {
+          numbered.forEach((x) => {
+            seq += 1;
+            const to = `${prefix} ${code}-${String(seq).padStart(2, '0')} ${x.m[2]}`;
+            if (to !== x.v.caption) renames.push({ id: x.v.id, from: x.v.caption, to });
+          });
+        }
         own
           .filter((v) => !EXPANSION_NAME_RE.test(v.caption || ''))
           .forEach((v) => {
@@ -6365,10 +6377,8 @@ ${rows
             let to;
             if (prefix === 'AWB' && free.length) to = `${free.shift()}${label}`;
             else {
-              do seq += 1;
-              while (used.has(`${prefix} ${code}-${String(seq).padStart(2, '0')} `));
+              seq += 1;
               to = `${prefix} ${code}-${String(seq).padStart(2, '0')} ${label}`;
-              used.add(`${prefix} ${code}-${String(seq).padStart(2, '0')} `);
             }
             renames.push({ id: v.id, from: v.caption, to });
           });
