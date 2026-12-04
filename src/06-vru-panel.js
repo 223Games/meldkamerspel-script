@@ -216,6 +216,10 @@
           section('🔎 Voertuig zoeken: waar hoort hij thuis?', renderVehicleFinder(fireStations, vehicles)),
           section('📋 Taken', renderTasks(tasks), (c) => ({ act: buttons(c, (t) => t === 'Claim').length })),
           section('👥 Werving', renderHiring(fireStations), (c) => ({ act: buttons(c, (t) => /^\d+ dagen werven$/.test(t)).length })),
+          section('🚔🚑 Uitbreiding: politie & ambulance', renderExpansion(fireStations, buildings, balance), (c) => ({
+            act: c.querySelectorAll('[data-mks-step="now"]').length,
+            opt: c.querySelectorAll('[data-mks-step="later"]').length,
+          })),
           section('🧭 Ontwikkelplan (incl. personeel)', await renderPlan(balance), (c) => ({
             act: c.querySelectorAll('[data-mks-step="now"]').length,
             opt: c.querySelectorAll('[data-mks-step="later"]').length,
