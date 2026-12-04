@@ -19,15 +19,15 @@ const box = w.__mks.renderVehicleFinder(stations, [veh(3, 5, 2)]);
 const inp = box.querySelector('.mks-finder');
 inp.value = 'AB';
 inp.dispatchEvent(new w.Event('input'));
-// Expansion plan: 44-ish fire posts, no police/ambulance yet; one police bureau already next to 09-49
-const xst = [['49', 52.1, 5.1], ['01', 52.15, 5.38], ['66', 52.08, 5.23], ['27', 52.03, 5.09], ['55', 52.03, 5.55], ['45', 52.09, 5.11], ['46', 52.07, 5.12]].map(([c, lat, lng], i) => ({ id: 100 + i, caption: `BRW 09-${c} Post`, building_type: 0, latitude: lat, longitude: lng }));
+// Expansion plan: own posts next to the real places; one police bureau already stands beside 09-48 (Utrecht Noord)
+const xst = [['48', 52.1, 5.1], ['46', 52.07, 5.11], ['01', 52.15, 5.38], ['66', 52.08, 5.23], ['27', 52.03, 5.09], ['43', 52.09, 5.05], ['39', 52.14, 5.04]].map(([c, lat, lng], i) => ({ id: 100 + i, caption: `BRW 09-${c} Post`, building_type: 0, latitude: lat, longitude: lng }));
 const xpol = { id: 900, building_type: 5, caption: 'Politie Utrecht', latitude: 52.1005, longitude: 5.1005 };
 const xs = w.__mks.expansionStatus(xst, [...xst, xpol]);
 const xbox = w.__mks.renderExpansion(xst, [...xst, xpol], 5000000);
 const checks = {
   expansionCounts: xs.find((x) => x.key === 'police').have === 1 && xs.find((x) => x.key === 'police').missing === 4 && xs.find((x) => x.key === 'ambulance').missing === 10 && xs.find((x) => x.key === 'me').missing === 1,
-  expansionSkipsCovered: !xs.find((x) => x.key === 'police').spots.some((st) => /09-49/.test(st.caption)) && xs.find((x) => x.key === 'police').spots[0].caption.includes('09-01'),
-  expansionRenders: /Politiebureau/.test(xbox.textContent) && /Hoofdbureau/.test(xbox.textContent) && xbox.querySelectorAll('[data-mks-step="now"]').length === 1 && /1\/5/.test(xbox.textContent),
+  expansionSkipsCovered: !xs.find((x) => x.key === 'police').spots.some((sp) => sp.name === 'Utrecht Noord') && xs.find((x) => x.key === 'police').spots[0].name === 'Utrecht Zuid' && xs.find((x) => x.key === 'ambulance').spots[0].name === 'Utrecht Diakonessenhuis',
+  expansionRenders: /Politiebureau/.test(xbox.textContent) && /Hoofdbureau/.test(xbox.textContent) && /Kaap Hoorndreef|Marco Pololaan/.test(xbox.textContent) && /Diakonessenhuis/.test(xbox.textContent) && xbox.querySelectorAll('[data-mks-step="now"]').length === 1 && /1\/5/.test(xbox.textContent),
   finderRenders: /09-64/.test(box.textContent) && /nog niet gebouwd/.test(box.textContent) && /1\/\d+ op de officiële plek/.test(box.textContent),
   finderAbPosts: finRow('07')?.have === 1 && finRow('07')?.need === 1 && finRow('64')?.built === false && fin.owned.length === 2,
   finderAlias: w.__mks.vehicleFinderRows('sl', stations, []).rows.length > 0 && w.__mks.vehicleFinderRows('zzz', stations, []).rows.length === 0,
