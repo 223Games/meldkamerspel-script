@@ -62,6 +62,23 @@
   ];
 
   /**
+   * What missions actually ask for from police/ambulance: requirement keys counted over einsaetze.json (Dec 2026, number of
+   * mission types per key; static snapshot). `n` = mission types, `max` = largest amount a single mission asks.
+   */
+  const EXPANSION_DEMAND = [
+    { key: 'police_cars', label: 'Politieauto\'s', n: 2685, max: 100, from: 'politie' },
+    { key: 'ovdp', label: 'OvD-P', n: 1966, max: 6, from: 'politie' },
+    { key: 'police_helicopters', label: 'Politiehelikopter', n: 1361, max: 2, from: 'politie (helikopter)' },
+    { key: 'mass_casualty', label: 'GGB/ambulance-uitbreiding (veel slachtoffers)', n: 1097, max: 2, from: 'ambulance' },
+    { key: 'hondengeleider', label: 'Hondengeleider', n: 121, max: 8, from: 'politie' },
+    { key: 'bike_police', label: 'Fietsagent', n: 99, max: 4, from: 'politie' },
+    { key: 'detention_unit', label: 'Arrestantenbus', n: 52, max: 3, from: 'politie' },
+    { key: 'traffic_unit', label: 'Verkeerseenheid', n: 55, max: 2, from: 'politie' },
+    { key: 'police_horse', label: 'Politiepaard', n: 42, max: 24, from: 'politie' },
+    { key: 'ambulances', label: 'Ambulances (expliciet)', n: 25, max: 4, from: 'ambulance' },
+  ];
+
+  /**
    * Per plan item: how many you own, how many are missing and the next real places to build. A building you own counts for the
    * nearest place (≤ 3 km from its `near` post) once, so two places in one town are not both "covered" by one building. Pure.
    */
@@ -118,6 +135,10 @@
       row.append(a);
       wrap.append(row);
     });
+    const dem = document.createElement('div');
+    dem.style.cssText = 'margin:4px 0';
+    dem.innerHTML = `<small class="text-muted">Wat meldingen vragen (aantal meldingtypes): ${EXPANSION_DEMAND.map((d) => `${escapeHtml(d.label)} ${d.n}×`).join(' · ')}.</small>`;
+    wrap.append(dem);
     const foot = document.createElement('small');
     foot.className = 'text-muted';
     foot.textContent =
