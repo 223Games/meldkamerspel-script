@@ -2,7 +2,7 @@
 const { JSDOM } = require('jsdom');
 const path = require('path');
 const code = require('fs').readFileSync(path.join(__dirname, '..', 'meldkamerspel.user.js'), 'utf8');
-const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName };\n})();');
+const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps };\n})();');
 if (body === code) throw new Error('footer not found');
 const w = new JSDOM('<div id="mission_list"></div>', { url: 'https://www.meldkamerspel.com/', runScripts: 'outside-only' }).window;
 Object.assign(w, { GM_getValue: (k, d) => d, GM_setValue: () => {}, GM_registerMenuCommand: () => {}, GM_xmlhttpRequest: () => {}, unsafeWindow: w });
@@ -38,8 +38,10 @@ opsB.push({ id: 3, caption: 'Ambulance standplaats Utrecht Diakonessenhuis', bui
 const opsV = [{ id: 10, building_id: 1, caption: 'DA Noodhulp' }, { id: 11, building_id: 1, caption: 'POL 42-02 DB Noodhulp' }, { id: 12, building_id: 2, caption: 'Ambulance' }, { id: 13, building_id: 2, caption: 'AWB 09-111 Ambulance' }, { id: 14, building_id: 3, caption: 'Ambulance' }];
 const ops = w.__mks.planExpansionOps(opsB, opsV, 1e12, {});
 const ops2 = w.__mks.planExpansionOps([{ ...opsB[0], personal_count: 4, hiring_phase: 3 }], opsV, 1e12, {});
+const upg = w.__mks.expansionUpgradeSteps([{ id: 1, caption: 'POL 42 Utrecht Noord', building_type: 5, level: 0 }], [{ building_id: 1 }]);
 const xbox = w.__mks.renderExpansion(xst, [...xst, xpol], 5000000);
 const checks = {
+  upgradeStep: upg.length === 1 && upg[0].cost === 10000 && w.__mks.expansionUpgradeSteps([{ id: 1, caption: 'POL 42 Utrecht Noord', building_type: 5, level: 1 }], [{ building_id: 1 }]).length === 0,
   expansionNames: w.__mks.expansionBuildingName('police', { name: 'Utrecht Noord', calls: 'MD 42.xx' }) === 'POL 42 Utrecht Noord' && w.__mks.expansionBuildingName('me', { name: 'Utrecht Centrum' }) === 'POL ME Utrecht Centrum' && w.__mks.expansionBuildingName('ambulance', { name: 'Utrecht Diakonessenhuis', calls: '09-111, 114 (+ Sololance 09-340)' }) === 'AWB 09-111 Utrecht Diakonessenhuis',
   opsRenamePolice: ops.renames.some((r) => r.id === 10 && r.to === 'POL 42-03 DA Noodhulp'),
   opsRenameAmbulance: ops.renames.some((r) => r.id === 12 && /^AWB 09-1\d\d Ambulance$/.test(r.to) && r.to !== 'AWB 09-111 Ambulance'),

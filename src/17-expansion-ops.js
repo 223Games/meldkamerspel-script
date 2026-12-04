@@ -154,3 +154,19 @@
       <span class="text-muted">Uitbreidingen: ${escapeHtml(AMBULANCE_COSTS.extensions)}.</span></small>`;
     return wrap;
   }
+
+  /**
+   * Owned police/ambulance buildings whose parking is full (assumption: level N gives N+1 slots; the game shows the real
+   * "x van maximaal y" on the building page) and what the next level costs. Pure.
+   */
+  function expansionUpgradeSteps(buildings, vehicles) {
+    return buildings
+      .filter((b) => EXPANSION_TYPES[b.building_type] && EXPANSION_NAME_RE.test(b.caption || ''))
+      .map((b) => {
+        const count = vehicles.filter((v) => v.building_id === b.id).length;
+        const slots = (b.level || 0) + 1;
+        const next = EXPANSION_COSTS.levels[b.level || 0];
+        return { b, count, slots, cost: next ? next[1] : 0 };
+      })
+      .filter((r) => r.cost && r.count >= r.slots);
+  }

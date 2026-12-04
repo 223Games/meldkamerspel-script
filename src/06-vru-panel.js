@@ -216,26 +216,17 @@
           section('🔎 Voertuig zoeken: waar hoort hij thuis?', renderVehicleFinder(fireStations, vehicles)),
           section('📋 Taken', renderTasks(tasks), (c) => ({ act: buttons(c, (t) => t === 'Claim').length })),
           section('👥 Werving', renderHiring(fireStations), (c) => ({ act: buttons(c, (t) => /^\d+ dagen werven$/.test(t)).length })),
-          section('🚔🚑 Uitbreiding: politie & ambulance', renderExpansion(fireStations, buildings, balance), (c) => ({
+          section('🧭 Ontwikkelplan: politie, ambulance & brandweer', merged([['🚔🚑 Eerst: politie, ambulance & ME', renderExpansion(fireStations, buildings, balance, vehicles)], ['🚒 Brandweer & personeel', await renderPlan(balance)]]), (c) => ({
             act: c.querySelectorAll('[data-mks-step="now"]').length,
             opt: c.querySelectorAll('[data-mks-step="later"]').length,
           })),
-          section('🧭 Ontwikkelplan (incl. personeel)', await renderPlan(balance), (c) => ({
-            act: c.querySelectorAll('[data-mks-step="now"]').length,
-            opt: c.querySelectorAll('[data-mks-step="later"]').length,
+          section('🧑‍🚒 Specialisten & opleidingen', merged([['Ontdekt & thuiskazerne', await renderSpecialists()], ['Wachtrij voor de academie', await renderTraining()]]), (c) => ({
+            act: c.querySelectorAll('[data-mks-specialist="act"], [data-mks-training="act"]').length,
+            opt: c.querySelectorAll('[data-mks-specialist="opt"], [data-mks-training="opt"]').length,
           })),
-          section('🧑‍🚒 Specialisten: ontdekt & thuiskazerne', await renderSpecialists(), (c) => ({
-            act: c.querySelectorAll('[data-mks-specialist="act"]').length,
-            opt: c.querySelectorAll('[data-mks-specialist="opt"]').length,
-          })),
-          section('🎓 Opleidingen: wachtrij voor de academie', await renderTraining(), (c) => ({
-            act: c.querySelectorAll('[data-mks-training="act"]').length,
-            opt: c.querySelectorAll('[data-mks-training="opt"]').length,
-          })),
-          section('🔀 Herverdelen: voertuigen & personeel', await renderRedistribution(), (c) => ({
+          section('🔀 Herverdelen & personeel', merged([['Voertuigen & personeel herverdelen', await renderRedistribution()], ...personnelParts]), (c) => ({
             act: buttons(c, (t) => /^(Hernoem|Verplaats|Koppel)/.test(t)).length,
           })),
-          ...personnelParts.map(([title, content]) => section(title, content, (c) => ({ act: buttons(c, (t) => /^Verplaats/.test(t)).length }))),
           section('📚 Inzetgeheugen per melding', await renderMissionMemory()),
           section('🗺️ VRU-voortgang', renderProgress(fireStations, buildings, vehicles), (c) => ({
             opt: c.querySelectorAll('[data-mks-incomplete]').length,
@@ -288,6 +279,18 @@
         }).observe(content, { childList: true, subtree: true, characterData: true });
       }
       return details;
+    }
+
+    /** Several parts in one section, each with a small heading. */
+    function merged(parts) {
+      const wrap = document.createElement('div');
+      parts.forEach(([title, content]) => {
+        const head = document.createElement('div');
+        head.style.cssText = 'font-weight:bold;margin:8px 0 4px;border-bottom:1px solid #ccc';
+        head.textContent = title;
+        wrap.append(head, content);
+      });
+      return wrap;
     }
 
     function el(html) {

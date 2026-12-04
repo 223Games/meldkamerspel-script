@@ -169,19 +169,37 @@
     return box;
   }
 
-  function renderExpansion(stations, buildings, balance) {
+  function renderExpansion(stations, buildings, balance, vehicles = []) {
     const wrap = document.createElement('div');
     const status = expansionStatus(stations, buildings);
     const open = status.filter((s) => s.missing > 0);
     status.filter((s) => s.missing === 0).forEach((s) => recordAchievements([`expansion_${s.key}`]));
+    const ups = expansionUpgradeSteps(buildings, vehicles);
+    ups.forEach((u, i) => {
+      const row = document.createElement('div');
+      row.dataset.mksStep = balance == null || balance >= u.cost ? 'now' : 'later';
+      row.style.cssText = 'display:flex;justify-content:space-between;gap:6px;margin-bottom:6px';
+      row.innerHTML = `<span>🔼 <b>${escapeHtml(u.b.caption)}</b> <small class="text-muted">· voertuigplekken vol (${u.count}/${u.slots}) · level ${(u.b.level || 0) + 1} kost ${formatCredits(u.cost)} (gaat uit van level + 1 plekken)</small></span>`;
+      const a = document.createElement('a');
+      a.href = '#';
+      a.className = 'btn btn-xs btn-default';
+      a.textContent = 'Uitbouwen';
+      a.addEventListener('click', (e) => {
+        e.preventDefault();
+        openLightbox(`/buildings/${u.b.id}/expand`);
+      });
+      row.append(a);
+      wrap.append(row);
+    });
     if (!open.length) {
+      if (ups.length) return wrap;
       wrap.innerHTML = '<small class="text-muted">Politie, ambulance en ME staan op het streefaantal. Volgende stap: brandweer-extra (drone, rietkap, blusrobot): die leveren nu pas echt op.</small>';
       return wrap;
     }
     const total = open.reduce((n, s) => n + s.cost, 0);
-    wrap.innerHTML = `<div style="margin-bottom:6px"><small class="text-muted">Bijna elke brandmelding vraagt ook politie en ambulance: zonder die gebouwen mis je de meeste meldingtypes (indicatie uit de speldata, per meldingtype geteld). Nog te bouwen: ${formatCredits(total)} credits${
+    wrap.insertAdjacentHTML('beforeend', `<div style="margin-bottom:6px"><small class="text-muted">Bijna elke brandmelding vraagt ook politie en ambulance: zonder die gebouwen mis je de meeste meldingtypes (indicatie uit de speldata, per meldingtype geteld). Nog te bouwen: ${formatCredits(total)} credits${
       balance != null ? ` · je hebt ${formatCredits(balance)}` : ''
-    }.</small></div>`;
+    }.</small></div>`);
     open.forEach((s, i) => {
       const row = document.createElement('div');
       row.dataset.mksStep = i === 0 && (balance == null || balance >= s.price) ? 'now' : 'later';

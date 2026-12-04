@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.24.0
+// @version      7.25.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -2563,26 +2563,17 @@
           section('🔎 Voertuig zoeken: waar hoort hij thuis?', renderVehicleFinder(fireStations, vehicles)),
           section('📋 Taken', renderTasks(tasks), (c) => ({ act: buttons(c, (t) => t === 'Claim').length })),
           section('👥 Werving', renderHiring(fireStations), (c) => ({ act: buttons(c, (t) => /^\d+ dagen werven$/.test(t)).length })),
-          section('🚔🚑 Uitbreiding: politie & ambulance', renderExpansion(fireStations, buildings, balance), (c) => ({
+          section('🧭 Ontwikkelplan: politie, ambulance & brandweer', merged([['🚔🚑 Eerst: politie, ambulance & ME', renderExpansion(fireStations, buildings, balance, vehicles)], ['🚒 Brandweer & personeel', await renderPlan(balance)]]), (c) => ({
             act: c.querySelectorAll('[data-mks-step="now"]').length,
             opt: c.querySelectorAll('[data-mks-step="later"]').length,
           })),
-          section('🧭 Ontwikkelplan (incl. personeel)', await renderPlan(balance), (c) => ({
-            act: c.querySelectorAll('[data-mks-step="now"]').length,
-            opt: c.querySelectorAll('[data-mks-step="later"]').length,
+          section('🧑‍🚒 Specialisten & opleidingen', merged([['Ontdekt & thuiskazerne', await renderSpecialists()], ['Wachtrij voor de academie', await renderTraining()]]), (c) => ({
+            act: c.querySelectorAll('[data-mks-specialist="act"], [data-mks-training="act"]').length,
+            opt: c.querySelectorAll('[data-mks-specialist="opt"], [data-mks-training="opt"]').length,
           })),
-          section('🧑‍🚒 Specialisten: ontdekt & thuiskazerne', await renderSpecialists(), (c) => ({
-            act: c.querySelectorAll('[data-mks-specialist="act"]').length,
-            opt: c.querySelectorAll('[data-mks-specialist="opt"]').length,
-          })),
-          section('🎓 Opleidingen: wachtrij voor de academie', await renderTraining(), (c) => ({
-            act: c.querySelectorAll('[data-mks-training="act"]').length,
-            opt: c.querySelectorAll('[data-mks-training="opt"]').length,
-          })),
-          section('🔀 Herverdelen: voertuigen & personeel', await renderRedistribution(), (c) => ({
+          section('🔀 Herverdelen & personeel', merged([['Voertuigen & personeel herverdelen', await renderRedistribution()], ...personnelParts]), (c) => ({
             act: buttons(c, (t) => /^(Hernoem|Verplaats|Koppel)/.test(t)).length,
           })),
-          ...personnelParts.map(([title, content]) => section(title, content, (c) => ({ act: buttons(c, (t) => /^Verplaats/.test(t)).length }))),
           section('📚 Inzetgeheugen per melding', await renderMissionMemory()),
           section('🗺️ VRU-voortgang', renderProgress(fireStations, buildings, vehicles), (c) => ({
             opt: c.querySelectorAll('[data-mks-incomplete]').length,
@@ -2635,6 +2626,18 @@
         }).observe(content, { childList: true, subtree: true, characterData: true });
       }
       return details;
+    }
+
+    /** Several parts in one section, each with a small heading. */
+    function merged(parts) {
+      const wrap = document.createElement('div');
+      parts.forEach(([title, content]) => {
+        const head = document.createElement('div');
+        head.style.cssText = 'font-weight:bold;margin:8px 0 4px;border-bottom:1px solid #ccc';
+        head.textContent = title;
+        wrap.append(head, content);
+      });
+      return wrap;
     }
 
     function el(html) {
@@ -6235,19 +6238,37 @@ ${rows
     return box;
   }
 
-  function renderExpansion(stations, buildings, balance) {
+  function renderExpansion(stations, buildings, balance, vehicles = []) {
     const wrap = document.createElement('div');
     const status = expansionStatus(stations, buildings);
     const open = status.filter((s) => s.missing > 0);
     status.filter((s) => s.missing === 0).forEach((s) => recordAchievements([`expansion_${s.key}`]));
+    const ups = expansionUpgradeSteps(buildings, vehicles);
+    ups.forEach((u, i) => {
+      const row = document.createElement('div');
+      row.dataset.mksStep = balance == null || balance >= u.cost ? 'now' : 'later';
+      row.style.cssText = 'display:flex;justify-content:space-between;gap:6px;margin-bottom:6px';
+      row.innerHTML = `<span>🔼 <b>${escapeHtml(u.b.caption)}</b> <small class="text-muted">· voertuigplekken vol (${u.count}/${u.slots}) · level ${(u.b.level || 0) + 1} kost ${formatCredits(u.cost)} (gaat uit van level + 1 plekken)</small></span>`;
+      const a = document.createElement('a');
+      a.href = '#';
+      a.className = 'btn btn-xs btn-default';
+      a.textContent = 'Uitbouwen';
+      a.addEventListener('click', (e) => {
+        e.preventDefault();
+        openLightbox(`/buildings/${u.b.id}/expand`);
+      });
+      row.append(a);
+      wrap.append(row);
+    });
     if (!open.length) {
+      if (ups.length) return wrap;
       wrap.innerHTML = '<small class="text-muted">Politie, ambulance en ME staan op het streefaantal. Volgende stap: brandweer-extra (drone, rietkap, blusrobot): die leveren nu pas echt op.</small>';
       return wrap;
     }
     const total = open.reduce((n, s) => n + s.cost, 0);
-    wrap.innerHTML = `<div style="margin-bottom:6px"><small class="text-muted">Bijna elke brandmelding vraagt ook politie en ambulance: zonder die gebouwen mis je de meeste meldingtypes (indicatie uit de speldata, per meldingtype geteld). Nog te bouwen: ${formatCredits(total)} credits${
+    wrap.insertAdjacentHTML('beforeend', `<div style="margin-bottom:6px"><small class="text-muted">Bijna elke brandmelding vraagt ook politie en ambulance: zonder die gebouwen mis je de meeste meldingtypes (indicatie uit de speldata, per meldingtype geteld). Nog te bouwen: ${formatCredits(total)} credits${
       balance != null ? ` · je hebt ${formatCredits(balance)}` : ''
-    }.</small></div>`;
+    }.</small></div>`);
     open.forEach((s, i) => {
       const row = document.createElement('div');
       row.dataset.mksStep = i === 0 && (balance == null || balance >= s.price) ? 'now' : 'later';
@@ -6439,6 +6460,22 @@ ${rows
       ${AMBULANCE_COSTS.vehicles.map(([n, p, note]) => `• <b>${escapeHtml(n)}</b> ${p} <span class="text-muted">(${escapeHtml(note)})</span>`).join('<br>')}<br>
       <span class="text-muted">Uitbreidingen: ${escapeHtml(AMBULANCE_COSTS.extensions)}.</span></small>`;
     return wrap;
+  }
+
+  /**
+   * Owned police/ambulance buildings whose parking is full (assumption: level N gives N+1 slots; the game shows the real
+   * "x van maximaal y" on the building page) and what the next level costs. Pure.
+   */
+  function expansionUpgradeSteps(buildings, vehicles) {
+    return buildings
+      .filter((b) => EXPANSION_TYPES[b.building_type] && EXPANSION_NAME_RE.test(b.caption || ''))
+      .map((b) => {
+        const count = vehicles.filter((v) => v.building_id === b.id).length;
+        const slots = (b.level || 0) + 1;
+        const next = EXPANSION_COSTS.levels[b.level || 0];
+        return { b, count, slots, cost: next ? next[1] : 0 };
+      })
+      .filter((r) => r.cost && r.count >= r.slots);
   }
   boot();
 })();
