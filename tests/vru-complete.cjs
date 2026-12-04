@@ -2,7 +2,7 @@
 const { JSDOM } = require('jsdom');
 const path = require('path');
 const code = require('fs').readFileSync(path.join(__dirname, '..', 'meldkamerspel.user.js'), 'utf8');
-const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, buildUrl, prepareBuildPage };\n})();');
+const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker };\n})();');
 if (body === code) throw new Error('footer not found');
 const w = new JSDOM('<div id="mission_list"></div>', { url: 'https://www.meldkamerspel.com/', runScripts: 'outside-only' }).window;
 Object.assign(w, { GM_getValue: (k, d) => d, GM_setValue: () => {}, GM_registerMenuCommand: () => {}, GM_xmlhttpRequest: () => {}, unsafeWindow: w });
@@ -23,13 +23,19 @@ inp.dispatchEvent(new w.Event('input'));
 const xst = [['48', 52.1, 5.1], ['46', 52.07, 5.11], ['01', 52.15, 5.38], ['66', 52.08, 5.23], ['27', 52.03, 5.09], ['43', 52.09, 5.05], ['39', 52.14, 5.04]].map(([c, lat, lng], i) => ({ id: 100 + i, caption: `BRW 09-${c} Post`, building_type: 0, latitude: lat, longitude: lng }));
 const xpol = { id: 900, building_type: 5, caption: 'Politie Utrecht', latitude: 52.1005, longitude: 5.1005 };
 const xs = w.__mks.expansionStatus(xst, [...xst, xpol]);
-const bu = w.__mks.buildUrl(xs.find((x) => x.key === 'police'));
-const bp = new URLSearchParams(bu.split('#')[1]);
-const bdoc = new w.DOMParser().parseFromString('<select id="building_building_type"><option value="">-</option><option value="5">P</option></select><input id="building_name"><input id="building_address">', 'text/html');
-w.__mks.prepareBuildPage(bdoc, { pathname: '/buildings/new', hash: '#' + bu.split('#')[1] });
+const bform = w.document.createElement('form');
+bform.innerHTML = '<select id="building_building_type"><option value="">-</option><option value="5">P</option><option value="0">K</option></select><div class="form-group"><input id="building_name"></div>';
+w.document.body.append(bform);
+w.__mks.addExpansionPicker(bform, w.__mks.expansionStatus(xst, [...xst, xpol]), () => {});
+const bsel = bform.querySelector('#building_building_type');
+bsel.value = '5';
+bsel.dispatchEvent(new w.Event('change', { bubbles: true }));
+const bbox = bform.querySelector('select:not(#building_building_type)');
+bbox.value = '0';
+bbox.dispatchEvent(new w.Event('change', { bubbles: true }));
 const xbox = w.__mks.renderExpansion(xst, [...xst, xpol], 5000000);
 const checks = {
-  buildUrlPrefill: bp.get('mks-type') === '5' && /Utrecht Zuid|Utrecht Noord/.test(bp.get('mks-name')) && bdoc.getElementById('building_building_type').value === '5' && /Utrecht Zuid|Utrecht Noord/.test(bdoc.getElementById('building_name').value) && !!bdoc.getElementById('building_address').value,
+  buildPickerFillsName: bform.querySelector('#building_name').value.startsWith('Politiebureau') && /Marco Pololaan/.test(bform.textContent) && bform.querySelector('select:not(#building_building_type)').options.length > 3,
   expansionCounts: xs.find((x) => x.key === 'police').have === 1 && xs.find((x) => x.key === 'police').missing === 4 && xs.find((x) => x.key === 'ambulance').missing === 10 && xs.find((x) => x.key === 'me').missing === 1,
   expansionSkipsCovered: !xs.find((x) => x.key === 'police').spots.some((sp) => sp.name === 'Utrecht Noord') && xs.find((x) => x.key === 'police').spots[0].name === 'Utrecht Zuid' && xs.find((x) => x.key === 'ambulance').spots[0].name === 'Utrecht Diakonessenhuis',
   expansionRenders: /Politiebureau/.test(xbox.textContent) && /Hoofdbureau/.test(xbox.textContent) && /Kaap Hoorndreef|Marco Pololaan/.test(xbox.textContent) && /Diakonessenhuis/.test(xbox.textContent) && /09-111/.test(xbox.textContent) && /MD 44/.test(xbox.textContent) && /OvD-P 1966/.test(xbox.textContent) && xbox.querySelectorAll('[data-mks-step="now"]').length === 1 && /1\/5/.test(xbox.textContent),

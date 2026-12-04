@@ -96,47 +96,77 @@
       });
       const missing = Math.max(0, item.target - own.length);
       const stretch = item.stretch ? Math.max(0, item.stretch - Math.max(own.length, item.target)) : 0;
-      return { ...item, have: own.length, missing, stretch, spots: open.slice(0, missing + stretch), allSpots: open.length, cost: missing * item.price };
+      return { ...item, have: own.length, missing, stretch, openSpots: open, spots: open.slice(0, missing + stretch), allSpots: open.length, cost: missing * item.price };
     });
   }
 
   /** "🚔🚑 Uitbreiding": the next buildings to place, what they cost and what they unlock. Only open items are shown. */
-  /** Link to the build form with the first open place pre-filled (read back by prepareBuildPage in the lightbox). */
-  function buildUrl(item) {
-    const spot = item.spots[0];
-    if (!spot) return `/buildings/new#mks-type=${item.typeId}`;
-    const q = new URLSearchParams({ 'mks-type': item.typeId, 'mks-name': `${item.label.replace(/ \(.*\)/, '')} ${spot.name}`, 'mks-addr': spot.addr.replace(/\s*\(.*\)/, ''), 'mks-calls': spot.calls || '' });
-    return `/buildings/new#${q}`;
-  }
+  /** Building types of the build menu that belong to the expansion plan -> plan key. */
+  const EXPANSION_TYPES = { 3: 'ambulance', 13: 'ambulance', 5: 'police', 18: 'police', 11: 'me' };
 
   /**
-   * The bare /buildings/new page has no game styling inside the lightbox (black text on black). Make it readable and, when opened
-   * from the expansion plan, pick the building type and fill in name and address (never submits).
+   * Build form (same place as the fire station picker): for police / ambulance / ME show a picker with the real VRU places
+   * (address + call signs), advice for the next one, and fill in the name. The map pin itself still has to be moved by hand.
+   * `status` = expansionStatus(...); returns the box (toggled by the building type) so the caller can hide the fire picker.
    */
-  function prepareBuildPage(doc, loc = doc.location) {
-    if (!/^\/buildings\/new/.test(loc?.pathname || '')) return;
-    const st = doc.createElement('style');
-    st.textContent = 'html,body{background:#fff!important;color:#222!important}body{font:14px sans-serif;padding:10px}label,.input-group-addon{color:#222!important}.input-group{margin-bottom:6px}input.btn:disabled{opacity:.45}input.btn{margin:2px 0}';
-    doc.head.append(st);
-    const p = new URLSearchParams((loc.hash || '').slice(1));
-    if (!p.get('mks-type')) return;
-    const sel = doc.getElementById('building_building_type');
-    if (sel) {
-      sel.value = p.get('mks-type');
-      sel.dispatchEvent(new Event('change', { bubbles: true }));
-    }
-    const set = (id, v) => {
-      const el = doc.getElementById(id);
-      if (el && v) el.value = v;
+  function addExpansionPicker(form, status, onToggle) {
+    const nameInput = form.querySelector('#building_name');
+    const typeSelect = form.querySelector('#building_building_type');
+    if (!nameInput || !typeSelect) return null;
+    const box = document.createElement('div');
+    box.className = 'form-group';
+    box.style.cssText = 'background:#fff3cd;padding:6px 8px;border-radius:4px;display:none;color:#5c4400';
+    box.innerHTML = '<label style="margin-bottom:4px;color:#5c4400"></label><select class="form-control input-sm"></select><small style="display:block;margin-top:3px"></small><small class="mks-adv" style="display:block;margin-top:3px"></small>';
+    nameInput.closest('.form-group, div')?.before(box);
+    const label = box.querySelector('label');
+    const select = box.querySelector('select');
+    const hint = box.querySelector('small');
+    const adv = box.querySelector('.mks-adv');
+    let item = null;
+    let autoName = '';
+    const apply = (idx) => {
+      const spot = item?.openSpots[idx];
+      select.value = String(idx);
+      if (!spot) return;
+      if (!nameInput.value || nameInput.value === autoName) {
+        autoName = `${item.label.replace(/ \(.*\)/, '')} ${spot.name}`;
+        nameInput.value = autoName;
+        nameInput.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      hint.textContent = `📍 ${spot.addr} · roepnummers ${spot.calls || 'onbekend'} · zet de pin op de kaart op dit adres`;
     };
-    set('building_name', p.get('mks-name'));
-    set('building_address', p.get('mks-addr'));
-    if (p.get('mks-calls')) {
-      const note = doc.createElement('div');
-      note.style.cssText = 'background:#eef;border:1px solid #99c;padding:6px;margin-bottom:8px';
-      note.textContent = `Roepnummers hier: ${p.get('mks-calls')}`;
-      doc.body.prepend(note);
+    const refresh = () => {
+      const key = EXPANSION_TYPES[typeSelect.value];
+      item = key ? status.find((x) => x.key === key) : null;
+      box.style.display = item ? '' : 'none';
+      onToggle(!!item);
+      if (!item) return;
+      label.textContent = `VRU-plek ${item.key === 'police' ? 'politie' : item.key === 'me' ? 'ME' : 'ambulance'} (${item.openSpots.length} nog open)`;
+      select.innerHTML = `<option value="">— kies een plek —</option>${item.openSpots
+        .map((sp, i) => `<option value="${i}">${escapeHtml(sp.name)} · ${escapeHtml(sp.addr)}</option>`)
+        .join('')}`;
+      hint.textContent = '';
+      adv.innerHTML = item.openSpots[0] ? `⭐ Advies: <b>${escapeHtml(item.openSpots[0].name)}</b> (${escapeHtml(item.openSpots[0].calls || '')}) <a href="#">kiezen</a>` : '';
+      adv.querySelector('a')?.addEventListener('click', (e) => {
+        e.preventDefault();
+        apply(0);
+      });
+      const pre = storage.get('preselect_expansion');
+      if (pre && pre.typeId === item.typeId) {
+        storage.set('preselect_expansion', null);
+        const idx = item.openSpots.findIndex((sp) => sp.name === pre.name);
+        apply(idx >= 0 ? idx : 0);
+      }
+    };
+    select.addEventListener('change', () => apply(select.value === '' ? -1 : Number(select.value)));
+    typeSelect.addEventListener('change', refresh);
+    const pre = storage.get('preselect_expansion');
+    if (pre && !typeSelect.value) {
+      typeSelect.value = String(pre.typeId);
+      typeSelect.dispatchEvent(new Event('change', { bubbles: true }));
     }
+    refresh();
+    return box;
   }
 
   function renderExpansion(stations, buildings, balance) {
@@ -168,7 +198,10 @@
       a.textContent = 'Bouwen';
       a.addEventListener('click', (e) => {
         e.preventDefault();
-        openLightbox(buildUrl(s));
+        storage.set('preselect_expansion', { typeId: s.typeId, name: s.spots[0]?.name || '' });
+        const menu = document.querySelector('a#build_new_building');
+        if (menu) menu.click();
+        else openLightbox('/buildings/new');
       });
       row.append(a);
       wrap.append(row);

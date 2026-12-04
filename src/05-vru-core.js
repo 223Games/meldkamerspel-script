@@ -707,6 +707,7 @@
 
     // Stations not built yet
     const [buildings, vehicles] = await Promise.all([fetchJson('/api/buildings'), fetchJson('/api/vehicles')]);
+    const fireStations = buildings.filter((b) => stationCodeFromName(b.caption));
     const builtCodes = new Set(buildings.map((b) => stationCodeFromName(b.caption)).filter(Boolean));
     const openCodes = Object.keys(VRU_STATIONS)
       .map((c) => String(c).padStart(2, '0'))
@@ -716,15 +717,19 @@
     // Picker UI
     const box = document.createElement('div');
     box.className = 'form-group';
-    box.style.cssText = 'background:#fff3cd;padding:6px 8px;border-radius:4px;';
+    box.style.cssText = 'background:#fff3cd;padding:6px 8px;border-radius:4px;color:#5c4400';
     box.innerHTML = `
-      <label style="margin-bottom:4px">VRU-post (${openCodes.length} nog te bouwen)</label>
+      <label style="margin-bottom:4px;color:#5c4400">VRU-post (${openCodes.length} nog te bouwen)</label>
       <select class="form-control input-sm"><option value="">— kies een post —</option>${openCodes
         .map((c) => `<option value="${c}">09-${c} ${VRU_STATIONS[c][0]}</option>`)
         .join('')}</select>
       <small class="mks-vru-hint" style="display:block;margin-top:3px;color:#7a5d00"></small>`;
     nameInput.closest('.form-group, div')?.before(box);
 
+    // Police / ambulance / ME get their own picker; hide the fire station one for those types
+    const expansionBox = addExpansionPicker(form, expansionStatus(fireStations, buildings), (isExpansion) => {
+      box.style.display = isExpansion ? 'none' : '';
+    });
     const picker = box.querySelector('select');
     const hint = box.querySelector('.mks-vru-hint');
     let autoFilledName = '';
@@ -789,6 +794,7 @@
       if (!address || address === lastAddress) return;
       lastAddress = address;
       const match = openCodes.find((c) => new RegExp(`\\b${placeKey(VRU_STATIONS[c][0])}\\b`).test(address));
+      if (expansionBox && expansionBox.style.display !== 'none') return; // police/ambulance chosen: no fire post suggestions
       if (match && !userChose && (!picker.value || nameInput.value === autoFilledName))
         applyStation(match, 'Voorgesteld op basis van adres');
     }, 800);
