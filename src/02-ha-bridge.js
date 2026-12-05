@@ -112,7 +112,7 @@
     // Vehicle status (FMS)
     wrap('radioMessage', (msg) => {
       if (!msg || msg.type !== 'vehicle_fms' || msg.user_id != w.user_id) return;
-      if (msg.fms_real === 5) {
+      if (msg.fms_real === FMS.RADIO_REQUEST) {
         log('Speak request', msg.caption);
         if (CONFIG.sendSpeakRequests) {
           sendEvent('vehicle_speak_request', { vehicle_id: msg.id, vehicle: msg.caption, mission_id: msg.mission_id });

@@ -298,7 +298,7 @@
   async function analysePersonnelUncached() {
     const [buildings, vehicles] = await Promise.all([fetchJson('/api/buildings'), fetchJson('/api/vehicles')]);
     const stations = buildings
-      .filter((b) => b.building_type === 0)
+      .filter((b) => b.building_type === BUILDING.FIRE)
       .sort((a, b) => a.caption.trim().localeCompare(b.caption.trim()));
     if (!stations.length) throw new Error('geen brandweerposten');
 

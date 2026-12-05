@@ -176,6 +176,63 @@
     }
   }
 
+
+  /* ------------------------------------------------------------------ */
+  /* Game constants: building types, vehicle status codes, prices         */
+  /* One place for what we learned about the game, so a wrong assumption  */
+  /* is fixed once (build menu / API, Dec 2026).                          */
+  /* ------------------------------------------------------------------ */
+
+  /** `building_type` in /api/buildings = the value of the build menu's type select. */
+  const BUILDING = {
+    FIRE: 0,
+    DISPATCH: 1,
+    HOSPITAL: 2,
+    AMBULANCE_STATION: 3,
+    FIRE_ACADEMY: 4, // NOT a hospital
+    POLICE_STATION: 5,
+    POLICE_HQ: 11,
+    AMBULANCE_POST: 13, // VWS-post
+    FIRE_SMALL: 17,
+    POLICE_SMALL: 18,
+  };
+
+  /** Buildings that hold vehicles we alert (fire, ambulance, police). */
+  const STAFFED_BUILDINGS = [BUILDING.FIRE, BUILDING.FIRE_SMALL, BUILDING.AMBULANCE_STATION, BUILDING.AMBULANCE_POST, BUILDING.POLICE_STATION, BUILDING.POLICE_SMALL, BUILDING.POLICE_HQ];
+
+  /** Buildings of the police/ambulance/ME expansion plan -> plan key. */
+  const EXPANSION_TYPES = {
+    [BUILDING.AMBULANCE_STATION]: 'ambulance',
+    [BUILDING.AMBULANCE_POST]: 'ambulance',
+    [BUILDING.POLICE_STATION]: 'police',
+    [BUILDING.POLICE_SMALL]: 'police',
+    [BUILDING.POLICE_HQ]: 'me',
+  };
+
+  /** `fms_real` of a vehicle (the number shown in the vehicle lists). */
+  const FMS = {
+    FREE_ON_RADIO: 1,
+    AT_STATION: 2,
+    DRIVING: 3,
+    AT_MISSION: 4,
+    RADIO_REQUEST: 5, // "spraakaanvraag": an ambulance asks which hospital
+    NOT_AVAILABLE: 6,
+    TRANSPORTING: 7,
+  };
+
+  /** `vehicle_type` ids we rely on. */
+  const VEHICLE_TYPE = { AMBULANCE: 16, DA_NOODHULP: 22 };
+
+  /** Staff needed per vehicle at least (police/ambulance 2, fire 1) for the staffing check. */
+  const CREW_PER_VEHICLE = {
+    [BUILDING.FIRE]: 1,
+    [BUILDING.FIRE_SMALL]: 1,
+    [BUILDING.AMBULANCE_STATION]: 2,
+    [BUILDING.AMBULANCE_POST]: 2,
+    [BUILDING.POLICE_STATION]: 2,
+    [BUILDING.POLICE_SMALL]: 2,
+    [BUILDING.POLICE_HQ]: 2,
+  };
   /* ------------------------------------------------------------------ */
   /* Mission windows (lightbox iframes on the main page)                 */
   /* ------------------------------------------------------------------ */
@@ -395,7 +452,7 @@
     // Vehicle status (FMS)
     wrap('radioMessage', (msg) => {
       if (!msg || msg.type !== 'vehicle_fms' || msg.user_id != w.user_id) return;
-      if (msg.fms_real === 5) {
+      if (msg.fms_real === FMS.RADIO_REQUEST) {
         log('Speak request', msg.caption);
         if (CONFIG.sendSpeakRequests) {
           sendEvent('vehicle_speak_request', { vehicle_id: msg.id, vehicle: msg.caption, mission_id: msg.mission_id });
@@ -2178,7 +2235,7 @@
 
     const own = vehicles.filter((v) => String(v.building_id) === buildingId);
     const ownCaptions = own.map((v) => v.caption || '');
-    const stationCount = buildings.filter((b) => b.building_type === 0).length;
+    const stationCount = buildings.filter((b) => b.building_type === BUILDING.FIRE).length;
 
     const [typeInfo, staff, missions] = await Promise.all([
       loadVehicleTypeInfo(buildingId),
@@ -2392,7 +2449,7 @@
     const normal = existingStations < 23 ? 100000 : 100000 + 200000 * Math.log2(existingStations - 22);
     return Math.round(small ? normal / 2 : normal);
   };
-  const countFireStations = (buildings) => buildings.filter((b) => b.building_type === 0).length;
+  const countFireStations = (buildings) => buildings.filter((b) => b.building_type === BUILDING.FIRE).length;
   const LEVEL_STEP_PRICES = [10000, 50000, 100000, 100000, 100000]; // level n -> n+1
 
   // How often a vehicle kind is needed in your fire missions (share of mission types)
@@ -2551,7 +2608,7 @@
       try {
         const [tasks, buildings] = await Promise.all([loadTasks(), fetchJson('/api/buildings')]);
         const claimable = tasks.filter((t) => t.claimable).length;
-        const notHiring = buildings.filter((b) => b.building_type === 0 && !b.hiring_phase).length;
+        const notHiring = buildings.filter((b) => b.building_type === BUILDING.FIRE && !b.hiring_phase).length;
         const total = claimable + notHiring;
         badge.textContent = total;
         badge.style.display = total ? 'inline-block' : 'none';
@@ -2573,7 +2630,7 @@
           loadTasks(),
         ]);
         const fireStations = buildings
-          .filter((b) => b.building_type === 0)
+          .filter((b) => b.building_type === BUILDING.FIRE)
           .sort((a, b) => a.caption.trim().localeCompare(b.caption.trim()));
         const balance = credits.credits_user_current;
 
@@ -3237,7 +3294,7 @@
   async function analysePersonnelUncached() {
     const [buildings, vehicles] = await Promise.all([fetchJson('/api/buildings'), fetchJson('/api/vehicles')]);
     const stations = buildings
-      .filter((b) => b.building_type === 0)
+      .filter((b) => b.building_type === BUILDING.FIRE)
       .sort((a, b) => a.caption.trim().localeCompare(b.caption.trim()));
     if (!stations.length) throw new Error('geen brandweerposten');
 
@@ -4255,7 +4312,7 @@
     (async () => {
       try {
         const [fireTypes, aaos, buildings] = await Promise.all([loadFireMissionTypes(), loadAaoDefinitions(), fetchJson('/api/buildings')]);
-        const stationCount = buildings.filter((b) => b.building_type === 0).length;
+        const stationCount = buildings.filter((b) => b.building_type === BUILDING.FIRE).length;
         const reqCache = Object.fromEntries(fireTypes.map((t) => [t.id, { r: t.r, c: t.c }]));
         const memory = memoryTypesMerged(); // all synced devices
 
@@ -4803,7 +4860,7 @@ ${rows
     (async () => {
       try {
         const [credits, buildings, vehicles] = await Promise.all([loadMissionCredits(), fetchJson('/api/buildings'), fetchJson('/api/vehicles')]);
-        const stations = buildings.filter((b) => b.building_type === 0);
+        const stations = buildings.filter((b) => b.building_type === BUILDING.FIRE);
         const row = (m, extra) => {
           const engine = nearestFreeEngine(m, stations, vehicles);
           const div = document.createElement('div');
@@ -4908,12 +4965,12 @@ ${rows
         const limit = STUCK_LIMITS[v.fms_real];
         // "On scene" without a mission is a leftover status of the API (the vehicle shows as at station): not stuck.
         // Planned exercises ("Oefening brandweer") keep vehicles for hours on purpose.
-        if (v.fms_real === 4 && !v.target_id) return null;
-        if (v.fms_real === 4 && /^\s*Oefening/i.test(mainDocument().querySelector(`#mission_${v.target_id} .map_position_mover`)?.textContent || '')) return null;
+        if (v.fms_real === FMS.AT_MISSION && !v.target_id) return null;
+        if (v.fms_real === FMS.AT_MISSION && /^\s*Oefening/i.test(mainDocument().querySelector(`#mission_${v.target_id} .map_position_mover`)?.textContent || '')) return null;
         const age = Date.now() - (since[v.id]?.ts || Date.now());
         if (!limit || age < limit) return null;
         const reason =
-          v.fms_real === 6
+          v.fms_real === FMS.NOT_AVAILABLE
             ? `${minutes(age)} min buiten dienst (vaak: te weinig personeel of handmatig uitgezet)`
             : `${Math.round(age / 3600e3)} uur ter plaatse — melding vastgelopen of gepland evenement?`;
         return { vehicle: v, reason };
@@ -4950,7 +5007,7 @@ ${rows
     if (!setting('coverageMap') || !kind) return clearCoverage();
     const [buildings, vehicles] = await Promise.all([fetchJson('/api/buildings'), fetchJson('/api/vehicles')]);
     const stations = buildings
-      .filter((b) => b.building_type === 0)
+      .filter((b) => b.building_type === BUILDING.FIRE)
       .map((b) => {
         const engines = vehicles.filter((v) => v.building_id === b.id && isFireEngine(v.vehicle_type));
         const free = engines.filter((v) => FREE_FMS.has(v.fms_real)).length;
@@ -5082,7 +5139,7 @@ ${rows
   /** Restarts 3 days of recruitment at stations whose recruitment ended while they still lack crew. */
   async function autoHire() {
     const [buildings, vehicles] = await Promise.all([fetchJson('/api/buildings', { fresh: true }), fetchJson('/api/vehicles')]);
-    const stations = buildings.filter((b) => b.building_type === 0 && !b.hiring_phase);
+    const stations = buildings.filter((b) => b.building_type === BUILDING.FIRE && !b.hiring_phase);
     if (!stations.length) return;
     const typeInfo = await loadVehicleTypeInfo(stations[0].id);
     const started = [];
@@ -5306,7 +5363,7 @@ ${rows
    * Every kind is registered (first/last seen, advised home) so new ones stand out.
    */
   function collectSpecialists(data, buildings, vehicles) {
-    const stations = buildings.filter((b) => b.building_type === 0);
+    const stations = buildings.filter((b) => b.building_type === BUILDING.FIRE);
     const register = readSpecialistRegister();
     const now = Date.now();
     const list = [];
@@ -6302,9 +6359,6 @@ ${rows
   }
 
   /** "🚔🚑 Uitbreiding": the next buildings to place, what they cost and what they unlock. Only open items are shown. */
-  /** Building types of the build menu that belong to the expansion plan -> plan key. */
-  const EXPANSION_TYPES = { 3: 'ambulance', 13: 'ambulance', 5: 'police', 18: 'police', 11: 'me' };
-
   /**
    * Build form (same place as the fire station picker): for police / ambulance / ME show a picker with the real VRU places
    * (address + call signs), advice for the next one, and fill in the name. The map pin itself still has to be moved by hand.
@@ -6425,7 +6479,7 @@ ${rows
         }),
       );
     // No own hospital: every patient drives to a team hospital 35-50 km away, so ambulances stay busy for over an hour
-    if (!buildings.some((b) => b.building_type === 2)) {
+    if (!buildings.some((b) => b.building_type === BUILDING.HOSPITAL)) {
       const spot = HOSPITAL_SPOT;
       steps.push({
         tier: 3, kind: 'build', key: 'hospital', value: 10 + Math.min(50, (waiting.patients || 0) * 3), cost: HOSPITAL_PRICE, icon: '🏥',
@@ -6696,7 +6750,7 @@ ${rows
     hospitalBusy = true;
     try {
       const vehicles = await fetchJson('/api/vehicles', { fresh: true });
-      for (const v of vehicles.filter((x) => x.fms_real === 5 && x.vehicle_type === 16)) {
+      for (const v of vehicles.filter((x) => x.fms_real === FMS.RADIO_REQUEST && x.vehicle_type === VEHICLE_TYPE.AMBULANCE)) {
         const html = await fetch(`/vehicles/${v.id}`, { credentials: 'include' }).then((r) => r.text());
         const href = pickHospitalLink(new DOMParser().parseFromString(html, 'text/html'));
         if (href) {
@@ -6783,7 +6837,7 @@ ${rows
    * `short` = fewer staff than vehicles (a vehicle cannot be alerted at all); `thin` = below the target but still 1 per vehicle.
    */
   function staffingStatus(buildings, vehicles) {
-    const perCar = { 0: 1, 17: 1, 3: 2, 13: 2, 5: 2, 18: 2, 11: 2 };
+    const perCar = CREW_PER_VEHICLE;
     return buildings
       .filter((b) => perCar[b.building_type])
       .map((b) => {
@@ -6801,7 +6855,7 @@ ${rows
    * ("geen geschikt personeel"). Pure; returns HTML lines, worst shortage first.
    */
   function staffingLines(buildings, vehicles) {
-    const types = new Set([0, 17, 3, 13, 5, 18, 11]);
+    const types = new Set(STAFFED_BUILDINGS);
     return buildings
       .filter((b) => types.has(b.building_type))
       .map((b) => ({ b, cars: vehicles.filter((v) => v.building_id === b.id).length }))
@@ -6820,7 +6874,7 @@ ${rows
    */
   function stuckGuide(buildings, vehicles, waiting = {}) {
     const steps = [];
-    const posts = buildings.filter((b) => [0, 17, 3, 13, 5, 18, 11].includes(b.building_type));
+    const posts = buildings.filter((b) => STAFFED_BUILDINGS.includes(b.building_type));
     const off = posts.filter((b) => b.enabled === false);
     steps.push({
       id: 'enabled',
@@ -6837,7 +6891,7 @@ ${rows
       detail: short.length ? `${short.map((r) => `${r.b.caption.trim()} (${r.have}/${r.cars})`).join(', ')}: zie ⚠️ Personeelstekorten voor werven.` : 'Genoeg personeel voor alle voertuigen.',
     });
     const amb = vehicles.filter((v) => buildings.some((b) => b.id === v.building_id && ['ambulance'].includes(EXPANSION_TYPES[b.building_type])));
-    const free = amb.filter((v) => v.fms_real === 2 || v.fms_real === 1).length;
+    const free = amb.filter((v) => v.fms_real === FMS.AT_STATION || v.fms_real === FMS.FREE_ON_RADIO).length;
     const patients = waiting.patients || 0;
     const ambBuildings = buildings.filter((b) => EXPANSION_TYPES[b.building_type] === 'ambulance');
     const ups = expansionUpgradeSteps(buildings, vehicles).filter((u) => EXPANSION_TYPES[u.b.building_type] === 'ambulance');
@@ -6864,7 +6918,7 @@ ${rows
       title: 'Welke brandweervoertuigen ontbreken het vaakst?',
       detail: missing.length ? missing.slice(0, 6).map(([n, c]) => `${c}× ${n}`).join(', ') + '. Dit zijn de voertuigen die je het eerst moet bijkopen of terughalen.' : 'Geen ontbrekende brandweervoertuigen.',
     });
-    const hospitals = buildings.filter((b) => b.building_type === 2).length;
+    const hospitals = buildings.filter((b) => b.building_type === BUILDING.HOSPITAL).length;
     steps.push({
       id: 'hospital',
       ok: hospitals >= 2,

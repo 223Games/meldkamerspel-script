@@ -269,7 +269,7 @@
     (async () => {
       try {
         const [fireTypes, aaos, buildings] = await Promise.all([loadFireMissionTypes(), loadAaoDefinitions(), fetchJson('/api/buildings')]);
-        const stationCount = buildings.filter((b) => b.building_type === 0).length;
+        const stationCount = buildings.filter((b) => b.building_type === BUILDING.FIRE).length;
         const reqCache = Object.fromEntries(fireTypes.map((t) => [t.id, { r: t.r, c: t.c }]));
         const memory = memoryTypesMerged(); // all synced devices
 

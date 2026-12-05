@@ -172,7 +172,7 @@
     hospitalBusy = true;
     try {
       const vehicles = await fetchJson('/api/vehicles', { fresh: true });
-      for (const v of vehicles.filter((x) => x.fms_real === 5 && x.vehicle_type === 16)) {
+      for (const v of vehicles.filter((x) => x.fms_real === FMS.RADIO_REQUEST && x.vehicle_type === VEHICLE_TYPE.AMBULANCE)) {
         const html = await fetch(`/vehicles/${v.id}`, { credentials: 'include' }).then((r) => r.text());
         const href = pickHospitalLink(new DOMParser().parseFromString(html, 'text/html'));
         if (href) {
@@ -259,7 +259,7 @@
    * `short` = fewer staff than vehicles (a vehicle cannot be alerted at all); `thin` = below the target but still 1 per vehicle.
    */
   function staffingStatus(buildings, vehicles) {
-    const perCar = { 0: 1, 17: 1, 3: 2, 13: 2, 5: 2, 18: 2, 11: 2 };
+    const perCar = CREW_PER_VEHICLE;
     return buildings
       .filter((b) => perCar[b.building_type])
       .map((b) => {
@@ -277,7 +277,7 @@
    * ("geen geschikt personeel"). Pure; returns HTML lines, worst shortage first.
    */
   function staffingLines(buildings, vehicles) {
-    const types = new Set([0, 17, 3, 13, 5, 18, 11]);
+    const types = new Set(STAFFED_BUILDINGS);
     return buildings
       .filter((b) => types.has(b.building_type))
       .map((b) => ({ b, cars: vehicles.filter((v) => v.building_id === b.id).length }))
@@ -296,7 +296,7 @@
    */
   function stuckGuide(buildings, vehicles, waiting = {}) {
     const steps = [];
-    const posts = buildings.filter((b) => [0, 17, 3, 13, 5, 18, 11].includes(b.building_type));
+    const posts = buildings.filter((b) => STAFFED_BUILDINGS.includes(b.building_type));
     const off = posts.filter((b) => b.enabled === false);
     steps.push({
       id: 'enabled',
@@ -313,7 +313,7 @@
       detail: short.length ? `${short.map((r) => `${r.b.caption.trim()} (${r.have}/${r.cars})`).join(', ')}: zie ⚠️ Personeelstekorten voor werven.` : 'Genoeg personeel voor alle voertuigen.',
     });
     const amb = vehicles.filter((v) => buildings.some((b) => b.id === v.building_id && ['ambulance'].includes(EXPANSION_TYPES[b.building_type])));
-    const free = amb.filter((v) => v.fms_real === 2 || v.fms_real === 1).length;
+    const free = amb.filter((v) => v.fms_real === FMS.AT_STATION || v.fms_real === FMS.FREE_ON_RADIO).length;
     const patients = waiting.patients || 0;
     const ambBuildings = buildings.filter((b) => EXPANSION_TYPES[b.building_type] === 'ambulance');
     const ups = expansionUpgradeSteps(buildings, vehicles).filter((u) => EXPANSION_TYPES[u.b.building_type] === 'ambulance');
@@ -340,7 +340,7 @@
       title: 'Welke brandweervoertuigen ontbreken het vaakst?',
       detail: missing.length ? missing.slice(0, 6).map(([n, c]) => `${c}× ${n}`).join(', ') + '. Dit zijn de voertuigen die je het eerst moet bijkopen of terughalen.' : 'Geen ontbrekende brandweervoertuigen.',
     });
-    const hospitals = buildings.filter((b) => b.building_type === 2).length;
+    const hospitals = buildings.filter((b) => b.building_type === BUILDING.HOSPITAL).length;
     steps.push({
       id: 'hospital',
       ok: hospitals >= 2,

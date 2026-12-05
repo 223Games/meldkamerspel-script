@@ -146,7 +146,7 @@
     (async () => {
       try {
         const [credits, buildings, vehicles] = await Promise.all([loadMissionCredits(), fetchJson('/api/buildings'), fetchJson('/api/vehicles')]);
-        const stations = buildings.filter((b) => b.building_type === 0);
+        const stations = buildings.filter((b) => b.building_type === BUILDING.FIRE);
         const row = (m, extra) => {
           const engine = nearestFreeEngine(m, stations, vehicles);
           const div = document.createElement('div');
@@ -251,12 +251,12 @@
         const limit = STUCK_LIMITS[v.fms_real];
         // "On scene" without a mission is a leftover status of the API (the vehicle shows as at station): not stuck.
         // Planned exercises ("Oefening brandweer") keep vehicles for hours on purpose.
-        if (v.fms_real === 4 && !v.target_id) return null;
-        if (v.fms_real === 4 && /^\s*Oefening/i.test(mainDocument().querySelector(`#mission_${v.target_id} .map_position_mover`)?.textContent || '')) return null;
+        if (v.fms_real === FMS.AT_MISSION && !v.target_id) return null;
+        if (v.fms_real === FMS.AT_MISSION && /^\s*Oefening/i.test(mainDocument().querySelector(`#mission_${v.target_id} .map_position_mover`)?.textContent || '')) return null;
         const age = Date.now() - (since[v.id]?.ts || Date.now());
         if (!limit || age < limit) return null;
         const reason =
-          v.fms_real === 6
+          v.fms_real === FMS.NOT_AVAILABLE
             ? `${minutes(age)} min buiten dienst (vaak: te weinig personeel of handmatig uitgezet)`
             : `${Math.round(age / 3600e3)} uur ter plaatse — melding vastgelopen of gepland evenement?`;
         return { vehicle: v, reason };
@@ -293,7 +293,7 @@
     if (!setting('coverageMap') || !kind) return clearCoverage();
     const [buildings, vehicles] = await Promise.all([fetchJson('/api/buildings'), fetchJson('/api/vehicles')]);
     const stations = buildings
-      .filter((b) => b.building_type === 0)
+      .filter((b) => b.building_type === BUILDING.FIRE)
       .map((b) => {
         const engines = vehicles.filter((v) => v.building_id === b.id && isFireEngine(v.vehicle_type));
         const free = engines.filter((v) => FREE_FMS.has(v.fms_real)).length;
@@ -425,7 +425,7 @@
   /** Restarts 3 days of recruitment at stations whose recruitment ended while they still lack crew. */
   async function autoHire() {
     const [buildings, vehicles] = await Promise.all([fetchJson('/api/buildings', { fresh: true }), fetchJson('/api/vehicles')]);
-    const stations = buildings.filter((b) => b.building_type === 0 && !b.hiring_phase);
+    const stations = buildings.filter((b) => b.building_type === BUILDING.FIRE && !b.hiring_phase);
     if (!stations.length) return;
     const typeInfo = await loadVehicleTypeInfo(stations[0].id);
     const started = [];

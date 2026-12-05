@@ -870,7 +870,7 @@
 
     const own = vehicles.filter((v) => String(v.building_id) === buildingId);
     const ownCaptions = own.map((v) => v.caption || '');
-    const stationCount = buildings.filter((b) => b.building_type === 0).length;
+    const stationCount = buildings.filter((b) => b.building_type === BUILDING.FIRE).length;
 
     const [typeInfo, staff, missions] = await Promise.all([
       loadVehicleTypeInfo(buildingId),

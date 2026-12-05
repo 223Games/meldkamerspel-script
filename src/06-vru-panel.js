@@ -17,7 +17,7 @@
     const normal = existingStations < 23 ? 100000 : 100000 + 200000 * Math.log2(existingStations - 22);
     return Math.round(small ? normal / 2 : normal);
   };
-  const countFireStations = (buildings) => buildings.filter((b) => b.building_type === 0).length;
+  const countFireStations = (buildings) => buildings.filter((b) => b.building_type === BUILDING.FIRE).length;
   const LEVEL_STEP_PRICES = [10000, 50000, 100000, 100000, 100000]; // level n -> n+1
 
   // How often a vehicle kind is needed in your fire missions (share of mission types)
@@ -176,7 +176,7 @@
       try {
         const [tasks, buildings] = await Promise.all([loadTasks(), fetchJson('/api/buildings')]);
         const claimable = tasks.filter((t) => t.claimable).length;
-        const notHiring = buildings.filter((b) => b.building_type === 0 && !b.hiring_phase).length;
+        const notHiring = buildings.filter((b) => b.building_type === BUILDING.FIRE && !b.hiring_phase).length;
         const total = claimable + notHiring;
         badge.textContent = total;
         badge.style.display = total ? 'inline-block' : 'none';
@@ -198,7 +198,7 @@
           loadTasks(),
         ]);
         const fireStations = buildings
-          .filter((b) => b.building_type === 0)
+          .filter((b) => b.building_type === BUILDING.FIRE)
           .sort((a, b) => a.caption.trim().localeCompare(b.caption.trim()));
         const balance = credits.credits_user_current;
 

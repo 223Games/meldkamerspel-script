@@ -1,0 +1,57 @@
+
+  /* ------------------------------------------------------------------ */
+  /* Game constants: building types, vehicle status codes, prices         */
+  /* One place for what we learned about the game, so a wrong assumption  */
+  /* is fixed once (build menu / API, Dec 2026).                          */
+  /* ------------------------------------------------------------------ */
+
+  /** `building_type` in /api/buildings = the value of the build menu's type select. */
+  const BUILDING = {
+    FIRE: 0,
+    DISPATCH: 1,
+    HOSPITAL: 2,
+    AMBULANCE_STATION: 3,
+    FIRE_ACADEMY: 4, // NOT a hospital
+    POLICE_STATION: 5,
+    POLICE_HQ: 11,
+    AMBULANCE_POST: 13, // VWS-post
+    FIRE_SMALL: 17,
+    POLICE_SMALL: 18,
+  };
+
+  /** Buildings that hold vehicles we alert (fire, ambulance, police). */
+  const STAFFED_BUILDINGS = [BUILDING.FIRE, BUILDING.FIRE_SMALL, BUILDING.AMBULANCE_STATION, BUILDING.AMBULANCE_POST, BUILDING.POLICE_STATION, BUILDING.POLICE_SMALL, BUILDING.POLICE_HQ];
+
+  /** Buildings of the police/ambulance/ME expansion plan -> plan key. */
+  const EXPANSION_TYPES = {
+    [BUILDING.AMBULANCE_STATION]: 'ambulance',
+    [BUILDING.AMBULANCE_POST]: 'ambulance',
+    [BUILDING.POLICE_STATION]: 'police',
+    [BUILDING.POLICE_SMALL]: 'police',
+    [BUILDING.POLICE_HQ]: 'me',
+  };
+
+  /** `fms_real` of a vehicle (the number shown in the vehicle lists). */
+  const FMS = {
+    FREE_ON_RADIO: 1,
+    AT_STATION: 2,
+    DRIVING: 3,
+    AT_MISSION: 4,
+    RADIO_REQUEST: 5, // "spraakaanvraag": an ambulance asks which hospital
+    NOT_AVAILABLE: 6,
+    TRANSPORTING: 7,
+  };
+
+  /** `vehicle_type` ids we rely on. */
+  const VEHICLE_TYPE = { AMBULANCE: 16, DA_NOODHULP: 22 };
+
+  /** Staff needed per vehicle at least (police/ambulance 2, fire 1) for the staffing check. */
+  const CREW_PER_VEHICLE = {
+    [BUILDING.FIRE]: 1,
+    [BUILDING.FIRE_SMALL]: 1,
+    [BUILDING.AMBULANCE_STATION]: 2,
+    [BUILDING.AMBULANCE_POST]: 2,
+    [BUILDING.POLICE_STATION]: 2,
+    [BUILDING.POLICE_SMALL]: 2,
+    [BUILDING.POLICE_HQ]: 2,
+  };

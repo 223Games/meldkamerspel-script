@@ -135,7 +135,7 @@
    * Every kind is registered (first/last seen, advised home) so new ones stand out.
    */
   function collectSpecialists(data, buildings, vehicles) {
-    const stations = buildings.filter((b) => b.building_type === 0);
+    const stations = buildings.filter((b) => b.building_type === BUILDING.FIRE);
     const register = readSpecialistRegister();
     const now = Date.now();
     const list = [];

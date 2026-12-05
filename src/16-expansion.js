@@ -101,9 +101,6 @@
   }
 
   /** "🚔🚑 Uitbreiding": the next buildings to place, what they cost and what they unlock. Only open items are shown. */
-  /** Building types of the build menu that belong to the expansion plan -> plan key. */
-  const EXPANSION_TYPES = { 3: 'ambulance', 13: 'ambulance', 5: 'police', 18: 'police', 11: 'me' };
-
   /**
    * Build form (same place as the fire station picker): for police / ambulance / ME show a picker with the real VRU places
    * (address + call signs), advice for the next one, and fill in the name. The map pin itself still has to be moved by hand.
@@ -224,7 +221,7 @@
         }),
       );
     // No own hospital: every patient drives to a team hospital 35-50 km away, so ambulances stay busy for over an hour
-    if (!buildings.some((b) => b.building_type === 2)) {
+    if (!buildings.some((b) => b.building_type === BUILDING.HOSPITAL)) {
       const spot = HOSPITAL_SPOT;
       steps.push({
         tier: 3, kind: 'build', key: 'hospital', value: 10 + Math.min(50, (waiting.patients || 0) * 3), cost: HOSPITAL_PRICE, icon: '🏥',
