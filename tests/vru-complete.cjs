@@ -111,7 +111,19 @@ w.__mks.trackedInterval('Testtaak', async () => { w.__mks.activityNote('Testtaak
 Object.defineProperty(w.document, 'hidden', { value: false, configurable: true });
 w.__mks.initActivityBar();
 const barText = w.document.body.textContent;
+// Deadlock: two missions each need 2 Noodhulp, each has one on scene, none free: the better paying one gets the other's unit
+const dl = (c1, c2) => w.__mks.planRecalls({
+  missions: [
+    { id: '1', caption: 'Hoog', typeId: '10', state: 'yellow', missing: { missing: { police_cars: 1 }, unknown: [] } },
+    { id: '2', caption: 'Laag', typeId: '11', state: 'yellow', missing: { missing: { police_cars: 1 }, unknown: [] } },
+  ],
+  vehicles: [{ id: 701, caption: 'DA 1', vehicle_type: 22, fms_real: 4, target_id: 1, building_id: 1 }, { id: 702, caption: 'DA 2', vehicle_type: 22, fms_real: 4, target_id: 2, building_id: 1 }],
+  enabledBuildings: new Set([1]), types: {}, credits: { 10: c1, 11: c2 },
+});
+const dlMove = dl(500, 100);
+const dlEqual = dl(100, 100);
 const checks = {
+  deadlock: dlMove.length === 1 && dlMove[0].target.id === '1' && dlMove[0].vehicles[0].id === 702 && dlEqual.length === 0,
   activityBar: /Script wacht|bezig/.test(barText) && /Testtaak/.test(barText),
   prisonerLinks: pl.cell === null && /entlassen/.test(pl.release) && pl.releaseMethod === "GET" && pl2.cell === '/vehicles/2/gefangene/9',
   recallScene: rcScene.length === 1 && rcScene[0].vehicles[0].atScene === true && rcPatients.length === 0 && rcAmb.length === 0,

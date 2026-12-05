@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.46.0
+// @version      7.47.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -7404,8 +7404,10 @@ ${rows
           // patients first: no ambulance leaves a scene, and nothing leaves a mission that still has patients
           .filter((v) => v.fms_real === FMS.DRIVING || (!vehicleCategories(v).includes('ambulances') && !patientMissions.has(String(v.target_id))))
           .map((v) => ({ v, from: missionById.get(String(v.target_id)) }))
-          // the source mission must itself be stuck on a different category (so it cannot finish anyway)
-          .filter(({ from }) => from && stuck(from) && Object.keys(shorts[from.id]).some((k) => k !== cat))
+          // The source mission must itself be stuck, so it cannot finish anyway: either on a different category,
+          // or on the SAME scarce category but paying less (deadlock: two missions each wait for the other's unit,
+          // so the better paying one gets it). Strictly less, so a vehicle never goes back and forth.
+          .filter(({ from }) => from && stuck(from) && (Object.keys(shorts[from.id]).some((k) => k !== cat) || (credits[target.typeId] || 0) > (credits[from.typeId] || 0)))
           // driving vehicles first (no work lost), then the least valuable source mission
           .sort((a, b) => (a.v.fms_real === FMS.DRIVING ? 0 : 1) - (b.v.fms_real === FMS.DRIVING ? 0 : 1) || (credits[a.from.typeId] || 0) - (credits[b.from.typeId] || 0));
         if (candidates.length < gaps[cat]) return;
@@ -7413,7 +7415,7 @@ ${rows
         picked.forEach(({ v }) => used.add(v.id));
         suggestions.push({
           target,
-          vehicles: picked.map(({ v, from }) => ({ id: v.id, caption: v.caption, atScene: v.fms_real === FMS.AT_MISSION, fromId: from.id, fromCaption: from.caption, fromStuckOn: Object.keys(shorts[from.id]).filter((k) => k !== cat) })),
+          vehicles: picked.map(({ v, from }) => ({ id: v.id, caption: v.caption, atScene: v.fms_real === FMS.AT_MISSION, fromId: from.id, fromCaption: from.caption, fromStuckOn: Object.keys(shorts[from.id]) })),
           category: cat,
         });
       });
