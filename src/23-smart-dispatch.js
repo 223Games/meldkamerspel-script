@@ -32,7 +32,8 @@
    * with a big crew on scene that only misses one thing goes first: finishing it frees all of them. Pure.
    */
   function missionPriority(mission, credits, scene) {
-    return missionValue(mission, credits) + 300 * Math.min(12, scene[mission.id] || 0);
+    // A red bar that is running (the mission is failing) pushes it up: the further along, the harder
+    return missionValue(mission, credits) + 300 * Math.min(12, scene[mission.id] || 0) + 25 * (mission.urgent || 0);
   }
 
   /** Dispatch categories an API vehicle counts for. Pure. */
@@ -124,7 +125,7 @@
           // The source mission must itself be stuck, so it cannot finish anyway: either on a different category,
           // or on the SAME scarce category but paying less (deadlock: two missions each wait for the other's unit,
           // so the better paying one gets it). Strictly less, so a vehicle never goes back and forth.
-          .filter(({ from }) => from && !nearlyDone(from) && stuck(from) && (Object.keys(shorts[from.id]).some((k) => k !== cat) || (missionValue(target, credits)) > (missionValue(from, credits))))
+          .filter(({ from }) => from && !nearlyDone(from) && stuck(from) && (Object.keys(shorts[from.id]).some((k) => k !== cat) || missionPriority(target, credits, scene) > missionPriority(from, credits, scene)))
           // driving vehicles first (no work lost), then the least valuable source mission
           .sort((a, b) => (a.v.fms_real === FMS.DRIVING ? 0 : 1) - (b.v.fms_real === FMS.DRIVING ? 0 : 1) || (missionValue(a.from, credits)) - (missionValue(b.from, credits)));
         if (candidates.length < gaps[cat]) return;
@@ -237,9 +238,10 @@
     const needsOf = (m) => Object.keys(missionNeeds(m, types)).filter((k) => missionNeeds(m, types)[k] > 0);
     let sent = 0;
     for (const m of candidates) {
-      const contended = new Set(missions.filter((o) => o.id !== m.id && o.state !== 'green').flatMap(needsOf));
+      // A mission whose red bar is running is pushed: nothing is held back for other missions
+      const contended = m.urgent > 0 ? new Set() : new Set(missions.filter((o) => o.id !== m.id && o.state !== 'green').flatMap(needsOf));
       const result = await alarmMissionInBackground(m.id, contended).catch((e) => (log('auto alarm', m.id, e), 'error'));
-      smartRetryAt.set(m.id, Date.now() + (result === 'sent' ? 2 : result === 'partial' ? 1 : 3) * 60e3);
+      smartRetryAt.set(m.id, Date.now() + (m.urgent > 0 && result !== 'sent' ? 0.5 : result === 'sent' ? 2 : result === 'partial' ? 1 : 3) * 60e3);
       if (result === 'sent' || result === 'partial') {
         sent += 1;
         activityNote('Autopiloot', `${m.caption} ${result === 'partial' ? 'deels gealarmeerd (vrije voertuigen)' : 'gealarmeerd'} (${formatClock(Date.now())})`);

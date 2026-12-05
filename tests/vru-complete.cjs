@@ -151,7 +151,10 @@ const nd = w.__mks.planRecalls({
   vehicles: [...sceneVeh, { id: 899, caption: 'AL 1', vehicle_type: 2, fms_real: 4, target_id: 1, building_id: 1 }],
   enabledBuildings: new Set([1]), types: {}, credits: { 10: 100, 11: 900 },
 });
+const urgentP = w.__mks.missionPriority({ id: '1', typeId: '10', urgent: 80 }, { 10: 100 }, {});
+const calmP = w.__mks.missionPriority({ id: '2', typeId: '11', urgent: 0 }, { 11: 1000 }, {});
 const checks = {
+  urgentBar: urgentP > calmP,
   nearlyDone: nd.length === 0 && w.__mks.missionPriority({ id: '1', typeId: '10' }, { 10: 100 }, { 1: 12 }) > w.__mks.missionPriority({ id: '2', typeId: '11' }, { 11: 900 }, {}),
   fireNames: fnPlan.length === 3 && fnPlan.find((r) => r.id === 10).to === "BRW 09-0895 VL" && fnPlan.find((r) => r.id === 12).to === 'BRW 09-0897 CO' && fnPlan.find((r) => r.id === 13).to === 'BRW 09-2969 DB-VI',
   eventValue: w.__mks.missionValue({ typeId: '1', isEvent: true }, { 1: 1000 }) === 1800 && w.__mks.missionValue({ typeId: '1' }, { 1: 1000 }) === 1000,
