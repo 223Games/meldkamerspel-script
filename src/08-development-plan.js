@@ -358,7 +358,26 @@
     return { steps, training, notes };
   }
 
-  async function renderPlan(balance) {
+  /**
+   * One plan for all units: merges the fire plan with the police/ambulance steps (`exp`, already carrying value/cost),
+   * always taking the step with the best value per credit first while keeping each list's own order. Pure.
+   */
+  function mergePlans(fire, exp) {
+    const rank = (x) => x.value / x.cost;
+    const expSorted = [...exp].sort((a, b) => rank(b) - rank(a));
+    const out = [];
+    let i = 0;
+    let j = 0;
+    while (i < fire.length || j < expSorted.length) {
+      const f = fire[i];
+      const e = expSorted[j];
+      if (f && (!e || rank(f) >= rank(e))) out.push(f), (i += 1);
+      else out.push({ ...e, kind: `exp-${e.kind}` }), (j += 1);
+    }
+    return out;
+  }
+
+  async function renderPlan(balance, expSteps = []) {
     const wrap = document.createElement('div');
     wrap.innerHTML = '<em>Plan berekenen (incl. personeel van alle posten)…</em>';
 
@@ -371,7 +390,9 @@
         data.academy = academyType
           ? { ...academyType, owned: buildings.some((b) => b.building_type === academyType.typeId) }
           : null;
-        const { steps, training, notes } = buildDevelopmentPlan(data, buildings);
+        const built = buildDevelopmentPlan(data, buildings);
+        const { training, notes } = built;
+        const steps = mergePlans(built.steps, expSteps);
         wrap.innerHTML = '';
 
         const open = (url) => () => {
@@ -409,7 +430,18 @@
           let title;
           let detail;
           const buttons = [];
-          if (step.kind === 'extension') {
+          if (step.kind.startsWith('exp-')) {
+            title = `${step.icon} <b>${escapeHtml(step.title)}</b>: ${escapeHtml(step.action)}`;
+            detail = escapeHtml(step.why);
+            buttons.push(
+              step.kind === 'exp-build'
+                ? linkButton('Bouwen', () => {
+                    storage.set('preselect_expansion', { typeId: step.typeId, name: step.spot.name });
+                    document.querySelector('a#build_new_building')?.click();
+                  })
+                : linkButton(step.kind === 'exp-level' ? 'Uitbouwen' : 'Auto kopen', open(step.url), 'btn-success')
+            );
+          } else if (step.kind === 'extension') {
             title = `🧩 <b>${short(step.s.station.caption)}</b>: uitbreiding <b>${escapeHtml(step.ext.name)}</b> (${step.ext.days} dagen)`;
             const why = [];
             if (step.missed) why.push(`<b>je miste hem ${step.missed}× in 14 dagen</b>`);

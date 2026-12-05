@@ -218,7 +218,7 @@
           section('🧯 Meldingen blijven open? Stap voor stap', renderStuckGuide(buildings, vehicles), (c) => ({ act: stuckGuide(buildings, vehicles, readWaiting()).filter((st) => !st.ok).length })),
           section('⚠️ Personeelstekorten', renderStaffing(buildings, vehicles), (c) => ({ act: staffingStatus(buildings, vehicles).filter((r) => r.short).length })),
           section('👥 Werving', renderHiring(fireStations), (c) => ({ act: buttons(c, (t) => /^\d+ dagen werven$/.test(t)).length })),
-          section('🧭 Ontwikkelplan: politie, ambulance & brandweer', merged([['🚔🚑 Eerst: politie, ambulance & ME', renderExpansion(fireStations, buildings, balance, vehicles)], ['🚒 Brandweer & personeel', await renderPlan(balance)]]), (c) => ({
+          section('🧭 Ontwikkelplan: politie, ambulance & brandweer', merged([['🏁 Eén stappenplan: ambulance, politie & brandweer (meeste opbrengst per credit eerst)', await renderPlan(balance, expansionSteps(expansionStatus(fireStations, buildings), buildings, vehicles, balance, readWaiting()))], ['Details politie, ambulance & ME (kosten, volgorde per soort)', renderExpansion(fireStations, buildings, balance, vehicles, readWaiting())]]), (c) => ({
             act: c.querySelectorAll('[data-mks-step="now"]').length,
             opt: c.querySelectorAll('[data-mks-step="later"]').length,
           })),

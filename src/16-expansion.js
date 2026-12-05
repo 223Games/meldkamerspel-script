@@ -176,8 +176,16 @@
    *   1. free parking slot: buy a car (5.000)   2. full building: level up + car (15.000)   3. new bureaus / posts   4. ME
    * Each step carries a running total so the list can show where the budget ends.
    */
-  function expansionSteps(status, buildings, vehicles, balance) {
+  function expansionSteps(status, buildings, vehicles, balance, waiting = {}) {
     const steps = [];
+    // Value per step (same scale as the fire plan): waiting patients / police missions you cannot serve weigh most
+    const ambOwned = vehicles.filter((v) => buildings.some((b) => b.id === v.building_id && EXPANSION_TYPES[b.building_type] === 'ambulance')).length;
+    const ambDeficit = Math.max(0, (waiting.patients || 0) - ambOwned);
+    const valueOf = (key, kind) => {
+      if (key === 'ambulance') return 8 + Math.min(42, ambDeficit * 3);
+      if (key === 'police') return 6 + Math.min(34, (waiting.noodhulp || 0) * 4);
+      return kind === 'build' ? 8 : 2;
+    };
     buildings
       .filter((b) => EXPANSION_TYPES[b.building_type] && EXPANSION_NAME_RE.test(b.caption || ''))
       .forEach((b) => {
@@ -188,15 +196,15 @@
         const levelCost = EXPANSION_COSTS.levels[b.level || 0]?.[1] || 0;
         const icon = key === 'police' ? '🚔' : '🚑';
         const what = key === 'police' ? 'DA Noodhulp' : 'Ambulance';
-        if (count < slots) steps.push({ tier: 1, kind: 'car', b, key, cost: EXPANSION_CAR_PRICE, icon, title: b.caption, action: `2e ${what} kopen`, why: `plek vrij (${count}/${slots})`, url: `/buildings/${b.id}/vehicles/new` });
+        if (count < slots) steps.push({ tier: 1, kind: 'car', value: valueOf(key, 'car'), b, key, cost: EXPANSION_CAR_PRICE, icon, title: b.caption, action: `2e ${what} kopen`, why: `plek vrij (${count}/${slots})`, url: `/buildings/${b.id}/vehicles/new` });
         else if (levelCost)
-          steps.push({ tier: 2, kind: 'level', b, key, cost: levelCost + EXPANSION_CAR_PRICE, icon, title: b.caption, action: `van level ${b.level || 0} naar level ${(b.level || 0) + 1} + ${what}`, why: `plekken vol (${count}/${slots}): ${formatCredits(levelCost)} level + ${formatCredits(EXPANSION_CAR_PRICE)} auto`, url: `/buildings/${b.id}/expand` });
+          steps.push({ tier: 2, kind: 'level', value: valueOf(key, 'level'), b, key, cost: levelCost + EXPANSION_CAR_PRICE, icon, title: b.caption, action: `van level ${b.level || 0} naar level ${(b.level || 0) + 1} + ${what}`, why: `plekken vol (${count}/${slots}): ${formatCredits(levelCost)} level + ${formatCredits(EXPANSION_CAR_PRICE)} auto`, url: `/buildings/${b.id}/expand` });
       });
     status
       .filter((s) => s.missing > 0)
       .forEach((s) =>
         s.spots.slice(0, s.missing).forEach((sp) => {
-          steps.push({ tier: s.key === 'me' ? 4 : 3, kind: 'build', key: s.key, cost: s.price + EXPANSION_CAR_PRICE, icon: s.key === 'ambulance' ? '🚑' : '🚔', title: expansionBuildingName(s.key, sp), action: `bouwen (${formatCredits(s.price)}) + eerste auto`, why: `${sp.addr.replace(/\s*\(.*\)/, '')} · ${sp.calls || ''}`, typeId: s.typeId, spot: sp });
+          steps.push({ tier: s.key === 'me' ? 4 : 3, kind: 'build', value: valueOf(s.key, 'build'), key: s.key, cost: s.price + EXPANSION_CAR_PRICE, icon: s.key === 'ambulance' ? '🚑' : '🚔', title: expansionBuildingName(s.key, sp), action: `bouwen (${formatCredits(s.price)}) + eerste auto`, why: `${sp.addr.replace(/\s*\(.*\)/, '')} · ${sp.calls || ''}`, typeId: s.typeId, spot: sp });
         }),
       );
     const order = (a, b) => a.tier - b.tier || (a.key === b.key ? 0 : a.key === 'police' ? -1 : 1) || a.cost - b.cost;
@@ -215,11 +223,11 @@
     4: ['4️⃣ HOOFDBUREAU (ME)', 'groot, pas als de rest staat'],
   };
 
-  function renderExpansion(stations, buildings, balance, vehicles = []) {
+  function renderExpansion(stations, buildings, balance, vehicles = [], waiting = {}) {
     const wrap = document.createElement('div');
     const status = expansionStatus(stations, buildings);
     status.filter((s) => s.missing === 0).forEach((s) => recordAchievements([`expansion_${s.key}`]));
-    const steps = expansionSteps(status, buildings, vehicles, balance);
+    const steps = expansionSteps(status, buildings, vehicles, balance, waiting);
     const forceAll = document.createElement('a');
     forceAll.href = '#';
     forceAll.className = 'btn btn-xs btn-warning';
