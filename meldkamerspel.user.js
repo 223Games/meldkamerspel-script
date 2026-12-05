@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.51.0
+// @version      7.53.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -7337,6 +7337,21 @@ ${rows
     return mission.isEvent && eventBonus ? base * 1.5 + 300 : base;
   }
 
+  /** Vehicles standing on scene per mission id. Pure. */
+  function sceneCounts(vehicles) {
+    const counts = {};
+    vehicles.filter((v) => v.fms_real === FMS.AT_MISSION && v.target_id).forEach((v) => (counts[String(v.target_id)] = (counts[String(v.target_id)] || 0) + 1));
+    return counts;
+  }
+
+  /**
+   * Order for scarce vehicles: what a mission pays, plus a bonus for every vehicle already standing there. A mission
+   * with a big crew on scene that only misses one thing goes first: finishing it frees all of them. Pure.
+   */
+  function missionPriority(mission, credits, scene) {
+    return missionValue(mission, credits) + 300 * Math.min(12, scene[mission.id] || 0);
+  }
+
   /** Dispatch categories an API vehicle counts for. Pure. */
   function vehicleCategories(vehicle) {
     const keys = Object.entries(DISPATCH_CATEGORIES)
@@ -7400,12 +7415,18 @@ ${rows
     };
     const shorts = Object.fromEntries(missions.map((m) => [m.id, shortOf(m, free)]));
     const missionById = new Map(missions.map((m) => [m.id, m]));
+    const scene = sceneCounts(vehicles);
+    // A mission with many vehicles on scene that only misses a little is nearly done: never take anything from it
+    const nearlyDone = (m) => {
+      const gap = Object.values(shorts[m.id] || {}).reduce((a, b) => a + b, 0);
+      return gap > 0 && (scene[m.id] || 0) >= 3 * gap;
+    };
     const stuck = (m) => Object.keys(shorts[m.id]).length > 0;
     const used = new Set();
     const suggestions = [];
     [...missions]
       .filter(stuck)
-      .sort((a, b) => (missionValue(b, credits)) - (missionValue(a, credits)))
+      .sort((a, b) => missionPriority(b, credits, scene) - missionPriority(a, credits, scene))
       .forEach((target) => {
         const gaps = shorts[target.id];
         const cats = Object.keys(gaps);
@@ -7420,7 +7441,7 @@ ${rows
           // The source mission must itself be stuck, so it cannot finish anyway: either on a different category,
           // or on the SAME scarce category but paying less (deadlock: two missions each wait for the other's unit,
           // so the better paying one gets it). Strictly less, so a vehicle never goes back and forth.
-          .filter(({ from }) => from && stuck(from) && (Object.keys(shorts[from.id]).some((k) => k !== cat) || (missionValue(target, credits)) > (missionValue(from, credits))))
+          .filter(({ from }) => from && !nearlyDone(from) && stuck(from) && (Object.keys(shorts[from.id]).some((k) => k !== cat) || (missionValue(target, credits)) > (missionValue(from, credits))))
           // driving vehicles first (no work lost), then the least valuable source mission
           .sort((a, b) => (a.v.fms_real === FMS.DRIVING ? 0 : 1) - (b.v.fms_real === FMS.DRIVING ? 0 : 1) || (missionValue(a.from, credits)) - (missionValue(b.from, credits)));
         if (candidates.length < gaps[cat]) return;
@@ -7461,10 +7482,12 @@ ${rows
 
   /**
    * Alarms a mission in the background with the assistant's own selection (vehicles, plus water/pump top-up).
-   * Only sends when every needed VEHICLE is available (all-or-nothing). Returns 'sent', 'incomplete' (something
-   * needed is not free), 'nothing' (nothing to send) or 'error'.
+   * Sends everything when every needed VEHICLE is free. When something is still missing it sends what IS free only
+   * if no other open mission is waiting for those kinds (`contended`): an idle Commandowagen helps this mission
+   * start, and nobody else needs it. With the setting "alleen alarmeren als alles vrij is" it never sends partially.
+   * Returns 'sent', 'partial', 'incomplete' (nothing sent: something needed is not free), 'nothing' or 'error'.
    */
-  async function alarmMissionInBackground(missionId) {
+  async function alarmMissionInBackground(missionId, contended = new Set()) {
     const doc = await fetchDoc(`/missions/${missionId}`);
     const form = doc.getElementById('mission-form');
     if (!form) return 'nothing';
@@ -7475,13 +7498,14 @@ ${rows
     // Kinds you own none of (e.g. a Voorlichter you never bought) can never be supplied: do not wait for them
     const ownedKinds = new Set((await fetchJson('/api/vehicles')).flatMap((v) => vehicleCategories(v)));
     Object.keys(short).forEach((k) => ownedKinds.has(k) || delete short[k]);
-    if (Object.keys(short).length) return 'incomplete';
-    if (!Object.keys(selected).length) return 'nothing';
+    const partial = Object.keys(short).length > 0;
+    if (!Object.keys(selected).length) return partial ? 'incomplete' : 'nothing';
+    if (partial && (setting('completeOnly') || Object.keys(selected).some((k) => contended.has(k)))) return 'incomplete';
     await selectForResources(doc, typeId).catch(() => []); // adds water/pump vehicles when they are free; never blocks
     const body = new FormData(form);
     body.set('commit', 'Alarmeren');
     const res = await fetch(form.getAttribute('action'), { method: 'POST', body, credentials: 'include' });
-    return res.ok ? 'sent' : 'error';
+    return res.ok ? (partial ? 'partial' : 'sent') : 'error';
   }
 
   const smartRetryAt = new Map(); // missionId -> earliest next attempt
@@ -7500,7 +7524,8 @@ ${rows
    * Alarms open missions by itself, best-paying first, at most `maxTries` attempts per round. A mission that
    * cannot be completed yet waits 3 minutes before the next attempt, so the round reaches the others too.
    */
-  async function autoAlarmRound(missions, credits, maxTries = 10) {
+  async function autoAlarmRound(missions, credits, maxTries = 10, vehicles = [], types = {}) {
+    const scene = sceneCounts(vehicles);
     if (!setting('autoAlarm')) return 0;
     const openIds = new Set(
       [...document.querySelectorAll('iframe.lightbox_iframe')].filter((f) => f.offsetParent !== null).map((f) => (f.src.match(/\/missions\/(\d+)/) || [])[1]),
@@ -7516,15 +7541,18 @@ ${rows
     });
     const candidates = missions
       .filter((m) => m.state !== 'green' && !openIds.has(m.id) && Date.now() >= (smartRetryAt.get(m.id) || 0))
-      .sort((a, b) => Number(escalated.has(b.id)) - Number(escalated.has(a.id)) || (missionValue(b, credits)) - (missionValue(a, credits)))
+      .sort((a, b) => Number(escalated.has(b.id)) - Number(escalated.has(a.id)) || missionPriority(b, credits, scene) - missionPriority(a, credits, scene))
       .slice(0, maxTries);
+    // Kinds other open missions are waiting for: those are not given away to a mission that cannot finish anyway
+    const needsOf = (m) => Object.keys(missionNeeds(m, types)).filter((k) => missionNeeds(m, types)[k] > 0);
     let sent = 0;
     for (const m of candidates) {
-      const result = await alarmMissionInBackground(m.id).catch((e) => (log('auto alarm', m.id, e), 'error'));
-      smartRetryAt.set(m.id, Date.now() + (result === 'sent' ? 2 : 3) * 60e3);
-      if (result === 'sent') {
+      const contended = new Set(missions.filter((o) => o.id !== m.id && o.state !== 'green').flatMap(needsOf));
+      const result = await alarmMissionInBackground(m.id, contended).catch((e) => (log('auto alarm', m.id, e), 'error'));
+      smartRetryAt.set(m.id, Date.now() + (result === 'sent' ? 2 : result === 'partial' ? 1 : 3) * 60e3);
+      if (result === 'sent' || result === 'partial') {
         sent += 1;
-        activityNote('Autopiloot', `${m.caption} gealarmeerd (${formatClock(Date.now())})`);
+        activityNote('Autopiloot', `${m.caption} ${result === 'partial' ? 'deels gealarmeerd (vrije voertuigen)' : 'gealarmeerd'} (${formatClock(Date.now())})`);
       }
     }
     return sent;
@@ -7564,13 +7592,13 @@ ${rows
         }
         if (sent !== plan.vehicles.length) continue; // refused (prisoners?) or failed: do not alarm half
         await new Promise((r) => setTimeout(r, 4000)); // the recalled vehicles need a moment to show as free
-        const ok = (await alarmMissionInBackground(plan.target.id).catch((e) => (log('smart alarm', e), 'error'))) === 'sent';
+        const ok = ['sent', 'partial'].includes(await alarmMissionInBackground(plan.target.id).catch((e) => (log('smart alarm', e), 'error')));
         log(`Autopilot: ${plan.vehicles.map((x) => x.caption).join(', ')} van ${plan.vehicles[0].fromCaption} naar ${plan.target.caption}: ${ok ? 'gealarmeerd' : 'nog niet compleet'}`);
         showToast(`Autopilot: ${plan.target.caption} ${ok ? 'gealarmeerd' : 'klaargezet'}`);
         activityNote('Autopiloot', `${plan.target.caption} ${ok ? 'gealarmeerd' : 'klaargezet'} (${formatClock(Date.now())})`);
       }
       // After the recalls: alarm everything that can be completed, best-paying first
-      await autoAlarmRound(missionRows, credits);
+      await autoAlarmRound(missionRows, credits, 10, vehicles, types);
     } catch (e) {
       log('smart dispatch', e);
     } finally {

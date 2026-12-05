@@ -2,7 +2,7 @@
 const { JSDOM } = require('jsdom');
 const path = require('path');
 const code = require('fs').readFileSync(path.join(__dirname, '..', 'meldkamerspel.user.js'), 'utf8');
-const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, vehicleCategories, pickPrisonerLinks, isEscalated, missionValue, planFireRenames, learnSuffixes, initActivityBar, trackedInterval, activityNote };\n})();');
+const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, vehicleCategories, pickPrisonerLinks, isEscalated, missionValue, planFireRenames, learnSuffixes, missionPriority, sceneCounts, initActivityBar, trackedInterval, activityNote };\n})();');
 if (body === code) throw new Error('footer not found');
 const w = new JSDOM('<div id="mission_list"></div>', { url: 'https://www.meldkamerspel.com/', runScripts: 'outside-only' }).window;
 Object.assign(w, { GM_getValue: (k, d) => d, GM_setValue: () => {}, GM_registerMenuCommand: () => {}, GM_xmlhttpRequest: () => {}, unsafeWindow: w });
@@ -141,7 +141,18 @@ const fv = [
   { id: 14, building_id: 1, vehicle_type: 3, caption: 'BRW 09-0801 OvD' },
 ];
 const fnPlan = w.__mks.planFireRenames(fb, fv);
+// A mission with 12 vehicles on scene that only misses a HOvD is nearly done: nothing is taken from it, and it goes first
+const sceneVeh = Array.from({ length: 12 }, (_, i) => ({ id: 800 + i, caption: `TS ${i}`, vehicle_type: 1, fms_real: 4, target_id: 1, building_id: 1 }));
+const nd = w.__mks.planRecalls({
+  missions: [
+    { id: '1', caption: 'Sporthal', typeId: '10', state: 'yellow', missing: { missing: { platform_trucks: 1 }, unknown: [] } },
+    { id: '2', caption: 'Lekkage', typeId: '11', state: 'red', missing: { missing: { platform_trucks: 1 }, unknown: [] } },
+  ],
+  vehicles: [...sceneVeh, { id: 899, caption: 'AL 1', vehicle_type: 2, fms_real: 4, target_id: 1, building_id: 1 }],
+  enabledBuildings: new Set([1]), types: {}, credits: { 10: 100, 11: 900 },
+});
 const checks = {
+  nearlyDone: nd.length === 0 && w.__mks.missionPriority({ id: '1', typeId: '10' }, { 10: 100 }, { 1: 12 }) > w.__mks.missionPriority({ id: '2', typeId: '11' }, { 11: 900 }, {}),
   fireNames: fnPlan.length === 3 && fnPlan.find((r) => r.id === 10).to === "BRW 09-0895 VL" && fnPlan.find((r) => r.id === 12).to === 'BRW 09-0897 CO' && fnPlan.find((r) => r.id === 13).to === 'BRW 09-2969 DB-VI',
   eventValue: w.__mks.missionValue({ typeId: '1', isEvent: true }, { 1: 1000 }) === 1800 && w.__mks.missionValue({ typeId: '1' }, { 1: 1000 }) === 1000,
   unownedIgnored: unownedRc.length === 1 && unownedRc[0].target.id === '2',
