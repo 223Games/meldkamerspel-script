@@ -377,6 +377,93 @@
     return out;
   }
 
+  /** Opens a game page in the game's own lightbox (or a new tab when it is not available). */
+  const open = (url) => () => {
+    if (typeof unsafeWindow.lightboxOpen === 'function') unsafeWindow.lightboxOpen(url);
+    else window.open(url, '_blank');
+  };
+
+  const linkButton = (label, onClick, cls = 'btn-default') => {
+    const a = document.createElement('a');
+    a.href = '#';
+    a.className = `btn btn-xs ${cls}`;
+    a.style.marginLeft = '4px';
+    a.textContent = label;
+    a.addEventListener('click', (e) => {
+      e.preventDefault();
+      onClick();
+    });
+    return a;
+  };
+
+  /**
+   * One plan step as view data: HTML title, HTML detail and its buttons. Knows every step kind
+   * (fire vehicle/specialist/extension/academy/station and the police/ambulance/hospital steps).
+   */
+  function describePlanStep(step, data) {
+    const short = shortPost;
+    let title;
+    let detail;
+    const buttons = [];
+    if (step.kind.startsWith('exp-')) {
+      title = `${step.icon} <b>${escapeHtml(step.title)}</b>: ${escapeHtml(step.action)}`;
+      detail = escapeHtml(step.why);
+      buttons.push(
+        step.kind === 'exp-build'
+          ? linkButton('Bouwen', () => {
+              storage.set('preselect_expansion', { typeId: step.typeId, name: step.spot.name });
+              document.querySelector('a#build_new_building')?.click();
+            })
+          : linkButton(step.kind === 'exp-level' ? 'Uitbouwen' : 'Auto kopen', open(step.url), 'btn-success')
+      );
+    } else if (step.kind === 'extension') {
+      title = `🧩 <b>${short(step.s.station.caption)}</b>: uitbreiding <b>${escapeHtml(step.ext.name)}</b> (${step.ext.days} dagen)`;
+      const why = [];
+      if (step.missed) why.push(`<b>je miste hem ${step.missed}× in 14 dagen</b>`);
+      if (step.lowYield) why.push('⚠️ <b>lage opbrengst</b>: verdient zich traag terug, doe dit pas als de rest staat');
+      if (step.stats.count)
+        why.push(
+          `+${step.stats.count} meldingstypes, gem. ${formatCredits(step.stats.avgCredits)} cr (${escapeHtml(
+            step.stats.names.slice(0, 3).join(', ')
+          )}…)`
+        );
+      detail = `${why.join(' · ')} · ${step.personnel.ok ? '👷' : '⚠️'} ${escapeHtml(step.personnel.text)}`;
+      buttons.push(linkButton('Gebouw', open(`/buildings/${step.s.station.id}`)));
+    } else if (step.kind === 'academy') {
+      title = `🎓 Bouw een eigen <b>${escapeHtml(data.academy.name)}</b>`;
+      detail = `zelf opleiden: ${step.trainings
+        .map((sp) => `${escapeHtml(sp.info.education)} (${escapeHtml(sp.label)}, ${sp.unlocked.length} meldingstypes)`)
+        .join(', ')} · 👷 ${escapeHtml(step.personnel.text)}`;
+      buttons.push(linkButton('Bouwmenu', () => document.querySelector('a#build_new_building')?.click()));
+    } else if (step.kind === 'station') {
+      title = `🏗️ Bouw <b>09-${step.u.code} ${escapeHtml(step.u.name)}</b>`;
+      detail = `brengt later ${step.u.specialists.length ? step.u.specialists.map(([, t]) => labelOf(t)).join(', ') : 'alleen TS'}`;
+      buttons.push(
+        linkButton('Bouwmenu', () => {
+          storage.set('preselect_station', step.u.code);
+          document.querySelector('a#build_new_building')?.click();
+        })
+      );
+    } else {
+      const s = step.s;
+      const what =
+        step.kind === 'specialist'
+          ? `<b>${escapeHtml(step.sp.info.name.split(' ')[0])}</b> (${escapeHtml(step.label)}, ${step.qualified}× opgeleid)`
+          : `<b>${escapeHtml(vehicleName(step.suffix, step.typeId).replace(`${CONFIG.vru.prefix} `, ''))}</b>${
+              step.short ? ' <span class="label label-danger" title="Hier kwam je de afgelopen 7 dagen vaak te kort">vaak te kort</span>' : ''
+            }`;
+      title = `${step.needsLevel ? '⬆️' : '🚒'} <b>${short(s.station.caption)}</b>: ${
+        step.needsLevel ? `level ${step.fromLevel}→${step.fromLevel + 1} + ` : ''
+      }${what}`;
+      detail = `${step.personnel.ok ? '👷 ' : '⚠️ '}${escapeHtml(step.personnel.text)}`;
+      if (step.needsLevel) buttons.push(linkButton('Uitbouwen', open(`/buildings/${s.station.id}/expand`)));
+      buttons.push(linkButton('Winkel', open(`/buildings/${s.station.id}/vehicles/new`)));
+      if (!step.personnel.ok) buttons.push(linkButton('Werving', open(`/buildings/${s.station.id}/hire`), 'btn-warning'));
+    }
+
+    return { title, detail, buttons };
+  }
+
   async function renderPlan(balance, expSteps = []) {
     const wrap = document.createElement('div');
     wrap.innerHTML = '<em>Plan berekenen (incl. personeel van alle posten)…</em>';
@@ -395,24 +482,6 @@
         const steps = mergePlans(built.steps, expSteps);
         wrap.innerHTML = '';
 
-        const open = (url) => () => {
-          if (typeof unsafeWindow.lightboxOpen === 'function') unsafeWindow.lightboxOpen(url);
-          else window.open(url, '_blank');
-        };
-        const linkButton = (label, onClick, cls = 'btn-default') => {
-          const a = document.createElement('a');
-          a.href = '#';
-          a.className = `btn btn-xs ${cls}`;
-          a.style.marginLeft = '4px';
-          a.textContent = label;
-          a.addEventListener('click', (e) => {
-            e.preventDefault();
-            onClick();
-          });
-          return a;
-        };
-        const short = shortPost;
-
         let cumulative = 0;
         // Greedy over the balance: a cheaper later step you can pay now is "kan nu",
         // even when an expensive step (a new station) comes first and needs saving for
@@ -427,64 +496,7 @@
             nowSteps.push(i + 1);
           }
 
-          let title;
-          let detail;
-          const buttons = [];
-          if (step.kind.startsWith('exp-')) {
-            title = `${step.icon} <b>${escapeHtml(step.title)}</b>: ${escapeHtml(step.action)}`;
-            detail = escapeHtml(step.why);
-            buttons.push(
-              step.kind === 'exp-build'
-                ? linkButton('Bouwen', () => {
-                    storage.set('preselect_expansion', { typeId: step.typeId, name: step.spot.name });
-                    document.querySelector('a#build_new_building')?.click();
-                  })
-                : linkButton(step.kind === 'exp-level' ? 'Uitbouwen' : 'Auto kopen', open(step.url), 'btn-success')
-            );
-          } else if (step.kind === 'extension') {
-            title = `🧩 <b>${short(step.s.station.caption)}</b>: uitbreiding <b>${escapeHtml(step.ext.name)}</b> (${step.ext.days} dagen)`;
-            const why = [];
-            if (step.missed) why.push(`<b>je miste hem ${step.missed}× in 14 dagen</b>`);
-            if (step.lowYield) why.push('⚠️ <b>lage opbrengst</b>: verdient zich traag terug, doe dit pas als de rest staat');
-            if (step.stats.count)
-              why.push(
-                `+${step.stats.count} meldingstypes, gem. ${formatCredits(step.stats.avgCredits)} cr (${escapeHtml(
-                  step.stats.names.slice(0, 3).join(', ')
-                )}…)`
-              );
-            detail = `${why.join(' · ')} · ${step.personnel.ok ? '👷' : '⚠️'} ${escapeHtml(step.personnel.text)}`;
-            buttons.push(linkButton('Gebouw', open(`/buildings/${step.s.station.id}`)));
-          } else if (step.kind === 'academy') {
-            title = `🎓 Bouw een eigen <b>${escapeHtml(data.academy.name)}</b>`;
-            detail = `zelf opleiden: ${step.trainings
-              .map((sp) => `${escapeHtml(sp.info.education)} (${escapeHtml(sp.label)}, ${sp.unlocked.length} meldingstypes)`)
-              .join(', ')} · 👷 ${escapeHtml(step.personnel.text)}`;
-            buttons.push(linkButton('Bouwmenu', () => document.querySelector('a#build_new_building')?.click()));
-          } else if (step.kind === 'station') {
-            title = `🏗️ Bouw <b>09-${step.u.code} ${escapeHtml(step.u.name)}</b>`;
-            detail = `brengt later ${step.u.specialists.length ? step.u.specialists.map(([, t]) => labelOf(t)).join(', ') : 'alleen TS'}`;
-            buttons.push(
-              linkButton('Bouwmenu', () => {
-                storage.set('preselect_station', step.u.code);
-                document.querySelector('a#build_new_building')?.click();
-              })
-            );
-          } else {
-            const s = step.s;
-            const what =
-              step.kind === 'specialist'
-                ? `<b>${escapeHtml(step.sp.info.name.split(' ')[0])}</b> (${escapeHtml(step.label)}, ${step.qualified}× opgeleid)`
-                : `<b>${escapeHtml(vehicleName(step.suffix, step.typeId).replace(`${CONFIG.vru.prefix} `, ''))}</b>${
-                    step.short ? ' <span class="label label-danger" title="Hier kwam je de afgelopen 7 dagen vaak te kort">vaak te kort</span>' : ''
-                  }`;
-            title = `${step.needsLevel ? '⬆️' : '🚒'} <b>${short(s.station.caption)}</b>: ${
-              step.needsLevel ? `level ${step.fromLevel}→${step.fromLevel + 1} + ` : ''
-            }${what}`;
-            detail = `${step.personnel.ok ? '👷 ' : '⚠️ '}${escapeHtml(step.personnel.text)}`;
-            if (step.needsLevel) buttons.push(linkButton('Uitbouwen', open(`/buildings/${s.station.id}/expand`)));
-            buttons.push(linkButton('Winkel', open(`/buildings/${s.station.id}/vehicles/new`)));
-            if (!step.personnel.ok) buttons.push(linkButton('Werving', open(`/buildings/${s.station.id}/hire`), 'btn-warning'));
-          }
+          const { title, detail, buttons } = describePlanStep(step, data);
 
           const row = document.createElement('div');
           row.style.cssText = `display:flex;justify-content:space-between;gap:6px;margin-bottom:6px;${canNow ? '' : 'opacity:.75'}`;
