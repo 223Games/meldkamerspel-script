@@ -2,7 +2,7 @@
 const { JSDOM } = require('jsdom');
 const path = require('path');
 const code = require('fs').readFileSync(path.join(__dirname, '..', 'meldkamerspel.user.js'), 'utf8');
-const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, vehicleCategories };\n})();');
+const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, vehicleCategories, pickPrisonerLinks };\n})();');
 if (body === code) throw new Error('footer not found');
 const w = new JSDOM('<div id="mission_list"></div>', { url: 'https://www.meldkamerspel.com/', runScripts: 'outside-only' }).window;
 Object.assign(w, { GM_getValue: (k, d) => d, GM_setValue: () => {}, GM_registerMenuCommand: () => {}, GM_xmlhttpRequest: () => {}, unsafeWindow: w });
@@ -103,7 +103,12 @@ const rcAmb = w.__mks.planRecalls({
   missions: [base.missions[0], { id: '2', caption: 'Ongeval', typeId: '11', state: 'red', missing: { missing: { ambulances: 1 }, unknown: [] } }],
   vehicles: [{ id: 602, caption: 'AWB 1', vehicle_type: 16, fms_real: 4, target_id: 1, building_id: 1 }],
 });
+const pdoc = new w.DOMParser().parseFromString('<a href="/missions/1/gefangene/entlassen?vehicle_id=2">Arrestant vrijlaten</a>', 'text/html');
+const pdoc2 = new w.DOMParser().parseFromString('<a href="/vehicles/2/gefangene/9">Cel</a><a href="/missions/1/gefangene/entlassen?vehicle_id=2">x</a>', 'text/html');
+const pl = w.__mks.pickPrisonerLinks(pdoc);
+const pl2 = w.__mks.pickPrisonerLinks(pdoc2);
 const checks = {
+  prisonerLinks: pl.cell === null && /entlassen/.test(pl.release) && pl2.cell === '/vehicles/2/gefangene/9',
   recallScene: rcScene.length === 1 && rcScene[0].vehicles[0].atScene === true && rcPatients.length === 0 && rcAmb.length === 0,
   recallStuck: rc.length === 1 && rc[0].target.id === '2' && rc[0].vehicles[0].id === 501 && rc[0].vehicles[0].fromStuckOn.join() === 'platform_trucks' && rcNone.length === 0,
   planStepView: /POL 42/.test(v1.title) && v1.buttons.length === 1 && v1.buttons[0].textContent === 'Uitbouwen' && /09-48/.test(v2.title) && v2.buttons.length === 1,

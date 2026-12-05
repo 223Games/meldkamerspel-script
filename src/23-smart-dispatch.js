@@ -150,7 +150,7 @@
   /** One autopilot round: recall vehicles from stuck missions, then alarm the mission that became complete. */
   async function runSmartDispatch() {
     // Not while the tab is in the background or a mission window is open (the user is dispatching by hand)
-    if (smartBusy || document.hidden || document.querySelector('iframe.lightbox_iframe') || !setting('autoSmartDispatch')) return;
+    if (smartBusy || document.hidden || [...document.querySelectorAll('iframe.lightbox_iframe')].some((f) => f.offsetParent !== null) || !setting('autoSmartDispatch')) return;
     smartBusy = true;
     try {
       const missionRows = readMissionList('#mission_list');

@@ -24,6 +24,32 @@
     return rows[0]?.href || null;
   }
 
+  /**
+   * Cell link (not "release") on a police vehicle's radio-request page, or the release link when there is no cell. Pure.
+   * `{ cell, release }`: hrefs or null.
+   */
+  function pickPrisonerLinks(doc) {
+    const links = [...doc.querySelectorAll('a[href*="/gefangene/"], a[href*="/prisoner"]')].map((a) => a.getAttribute('href'));
+    return {
+      cell: links.find((h) => !/entlassen/.test(h)) || null,
+      release: links.find((h) => /entlassen/.test(h)) || null,
+    };
+  }
+
+  /**
+   * Police vehicle with a prisoner waiting for a cell choice. A cell is taken when offered; with no police station
+   * (cells) at all the prisoner is released so the vehicle is free again (setting autoReleasePrisoners).
+   */
+  async function answerPrisonerRequest(vehicle) {
+    const html = await fetch(`/vehicles/${vehicle.id}`, { credentials: 'include' }).then((r) => r.text());
+    const { cell, release } = pickPrisonerLinks(new DOMParser().parseFromString(html, 'text/html'));
+    const href = cell || (setting('autoReleasePrisoners') ? release : null);
+    if (!href) return;
+    await fetch(href, { credentials: 'include' });
+    log(cell ? 'cell chosen for' : 'prisoner released for', vehicle.caption, href);
+    if (!cell) showToast(`👮 ${escapeHtml(vehicle.caption)}: arrestant vrijgelaten (je hebt geen cel). Bouw een politiebureau om arrestanten te vervoeren.`);
+  }
+
   let hospitalBusy = false;
   /** Answers every pending ambulance radio request (status 5) by itself. */
   async function answerHospitalRequests() {
@@ -31,7 +57,9 @@
     hospitalBusy = true;
     try {
       const vehicles = await fetchJson('/api/vehicles', { fresh: true });
-      for (const v of vehicles.filter((x) => x.fms_real === FMS.RADIO_REQUEST && x.vehicle_type === VEHICLE_TYPE.AMBULANCE)) {
+      const pending = vehicles.filter((x) => x.fms_real === FMS.RADIO_REQUEST);
+      for (const v of pending.filter((x) => x.vehicle_type !== VEHICLE_TYPE.AMBULANCE)) await answerPrisonerRequest(v);
+      for (const v of pending.filter((x) => x.vehicle_type === VEHICLE_TYPE.AMBULANCE)) {
         const html = await fetch(`/vehicles/${v.id}`, { credentials: 'include' }).then((r) => r.text());
         const href = pickHospitalLink(new DOMParser().parseFromString(html, 'text/html'));
         if (href) {

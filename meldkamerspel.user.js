@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.42.0
+// @version      7.43.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -77,6 +77,7 @@
     { key: 'worklist', label: 'Werklijst: "Alarmeren → volgende uit mijn lijst"', def: false },
     { key: 'completeOnly', label: 'Alleen alarmeren als ALLE benodigde voertuigen vrij zijn, anders melding overslaan', def: false },
     { key: 'autoSmartDispatch', label: 'Autopiloot: vastgelopen meldingen automatisch oplossen (voertuigen terughalen + alarmeren)', def: true },
+    { key: 'autoReleasePrisoners', label: 'Arrestant vrijlaten als je geen cel hebt (zodat de politie weer vrij is)', def: true },
     { key: 'queueBusyVehicles', label: 'Dooralarmeren bij tekort', def: true, needsReload: true },
     { key: 'autoReturnSurplus', label: 'Overbodige voertuigen terugsturen', def: true, needsReload: true },
     { key: 'coverageMap', label: 'Dekkingskaart (vrije TS per post)', def: true },
@@ -7055,6 +7056,32 @@ ${rows
     return rows[0]?.href || null;
   }
 
+  /**
+   * Cell link (not "release") on a police vehicle's radio-request page, or the release link when there is no cell. Pure.
+   * `{ cell, release }`: hrefs or null.
+   */
+  function pickPrisonerLinks(doc) {
+    const links = [...doc.querySelectorAll('a[href*="/gefangene/"], a[href*="/prisoner"]')].map((a) => a.getAttribute('href'));
+    return {
+      cell: links.find((h) => !/entlassen/.test(h)) || null,
+      release: links.find((h) => /entlassen/.test(h)) || null,
+    };
+  }
+
+  /**
+   * Police vehicle with a prisoner waiting for a cell choice. A cell is taken when offered; with no police station
+   * (cells) at all the prisoner is released so the vehicle is free again (setting autoReleasePrisoners).
+   */
+  async function answerPrisonerRequest(vehicle) {
+    const html = await fetch(`/vehicles/${vehicle.id}`, { credentials: 'include' }).then((r) => r.text());
+    const { cell, release } = pickPrisonerLinks(new DOMParser().parseFromString(html, 'text/html'));
+    const href = cell || (setting('autoReleasePrisoners') ? release : null);
+    if (!href) return;
+    await fetch(href, { credentials: 'include' });
+    log(cell ? 'cell chosen for' : 'prisoner released for', vehicle.caption, href);
+    if (!cell) showToast(`👮 ${escapeHtml(vehicle.caption)}: arrestant vrijgelaten (je hebt geen cel). Bouw een politiebureau om arrestanten te vervoeren.`);
+  }
+
   let hospitalBusy = false;
   /** Answers every pending ambulance radio request (status 5) by itself. */
   async function answerHospitalRequests() {
@@ -7062,7 +7089,9 @@ ${rows
     hospitalBusy = true;
     try {
       const vehicles = await fetchJson('/api/vehicles', { fresh: true });
-      for (const v of vehicles.filter((x) => x.fms_real === FMS.RADIO_REQUEST && x.vehicle_type === VEHICLE_TYPE.AMBULANCE)) {
+      const pending = vehicles.filter((x) => x.fms_real === FMS.RADIO_REQUEST);
+      for (const v of pending.filter((x) => x.vehicle_type !== VEHICLE_TYPE.AMBULANCE)) await answerPrisonerRequest(v);
+      for (const v of pending.filter((x) => x.vehicle_type === VEHICLE_TYPE.AMBULANCE)) {
         const html = await fetch(`/vehicles/${v.id}`, { credentials: 'include' }).then((r) => r.text());
         const href = pickHospitalLink(new DOMParser().parseFromString(html, 'text/html'));
         if (href) {
@@ -7418,7 +7447,7 @@ ${rows
   /** One autopilot round: recall vehicles from stuck missions, then alarm the mission that became complete. */
   async function runSmartDispatch() {
     // Not while the tab is in the background or a mission window is open (the user is dispatching by hand)
-    if (smartBusy || document.hidden || document.querySelector('iframe.lightbox_iframe') || !setting('autoSmartDispatch')) return;
+    if (smartBusy || document.hidden || [...document.querySelectorAll('iframe.lightbox_iframe')].some((f) => f.offsetParent !== null) || !setting('autoSmartDispatch')) return;
     smartBusy = true;
     try {
       const missionRows = readMissionList('#mission_list');
