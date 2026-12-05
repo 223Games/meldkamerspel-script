@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.48.0
+// @version      7.49.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -7362,6 +7362,8 @@ ${rows
    */
   function planRecalls({ missions, vehicles, enabledBuildings, types, credits = {}, patientMissions = new Set() }) {
     const usable = (v) => !enabledBuildings || enabledBuildings.has(v.building_id);
+    // Categories you own nothing of cannot be fixed by moving vehicles: ignore them (a missing Voorlichter you never bought)
+    const owned = new Set(vehicles.flatMap((v) => vehicleCategories(v)));
     const free = {};
     vehicles.filter((v) => FREE_FMS.has(v.fms_real) && usable(v)).forEach((v) => vehicleCategories(v).forEach((k) => (free[k] = (free[k] || 0) + 1)));
     // missionId -> category -> count, split into vehicles on the way (status 3) and on scene (status 4)
@@ -7381,7 +7383,7 @@ ${rows
       Object.entries(missionNeeds(mission, types)).forEach(([k, n]) => {
         const there = (onWay[mission.id]?.[k] || 0) + (mission.missing ? 0 : onScene[mission.id]?.[k] || 0);
         const gap = n - there - (freePool[k] || 0);
-        if (gap > 0) out[k] = gap;
+        if (gap > 0 && owned.has(k)) out[k] = gap;
       });
       return out;
     };
@@ -7459,6 +7461,9 @@ ${rows
     const { needed } = await calculateNeeded(doc, typeId);
     if (!Object.keys(needed).some((k) => needed[k] > 0)) return 'nothing';
     const { selected, short } = selectVehicles(doc, needed);
+    // Kinds you own none of (e.g. a Voorlichter you never bought) can never be supplied: do not wait for them
+    const ownedKinds = new Set((await fetchJson('/api/vehicles')).flatMap((v) => vehicleCategories(v)));
+    Object.keys(short).forEach((k) => ownedKinds.has(k) || delete short[k]);
     if (Object.keys(short).length) return 'incomplete';
     if (!Object.keys(selected).length) return 'nothing';
     await selectForResources(doc, typeId).catch(() => []); // adds water/pump vehicles when they are free; never blocks

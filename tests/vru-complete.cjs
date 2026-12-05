@@ -96,8 +96,9 @@ const base = {
   enabledBuildings: new Set([1]), types: {},
 };
 const sceneHovd = { id: 601, caption: 'HOvD 2', vehicle_type: 19, fms_real: 4, target_id: 1, building_id: 1 };
-const rcScene = w.__mks.planRecalls({ ...base, vehicles: [sceneHovd] });
-const rcPatients = w.__mks.planRecalls({ ...base, vehicles: [sceneHovd], patientMissions: new Set(['1']) });
+const ownedAl = { id: 603, caption: 'AL 9', vehicle_type: 2, fms_real: 6, building_id: 1 };
+const rcScene = w.__mks.planRecalls({ ...base, vehicles: [sceneHovd, ownedAl] });
+const rcPatients = w.__mks.planRecalls({ ...base, vehicles: [sceneHovd, ownedAl], patientMissions: new Set(['1']) });
 const rcAmb = w.__mks.planRecalls({
   ...base,
   missions: [base.missions[0], { id: '2', caption: 'Ongeval', typeId: '11', state: 'red', missing: { missing: { ambulances: 1 }, unknown: [] } }],
@@ -122,7 +123,17 @@ const dl = (c1, c2) => w.__mks.planRecalls({
 });
 const dlMove = dl(500, 100);
 const dlEqual = dl(100, 100);
+// A mission also asks for a Voorlichter you own none of: that must not make the mission "stuck" for recall planning
+const unownedRc = w.__mks.planRecalls({
+  missions: [
+    { id: '1', caption: 'Brand A', typeId: '10', state: 'red', missing: { missing: { platform_trucks: 1 }, unknown: [] } },
+    { id: '2', caption: 'Brand B', typeId: '11', state: 'red', missing: { missing: { mobile_command_vehicles: 1, spokesman: 1 }, unknown: [] } },
+  ],
+  vehicles: [{ id: 501, caption: 'HOvD 1', vehicle_type: 19, fms_real: 3, target_id: 1, building_id: 1 }, { id: 502, caption: 'AL 1', vehicle_type: 2, fms_real: 6, building_id: 1 }],
+  enabledBuildings: new Set([1]), types: {}, credits: { 10: 100, 11: 500 },
+});
 const checks = {
+  unownedIgnored: unownedRc.length === 1 && unownedRc[0].target.id === '2',
   escalated: w.__mks.isEscalated({ caption: 'Brand in tram (Klein) Brand in tram (Middel), Weg 1', typeId: '5' }) && w.__mks.isEscalated({ caption: 'Brand', typeId: '6' }, '5') && !w.__mks.isEscalated({ caption: 'Brand in woning (Klein), Weg', typeId: '5' }, '5') && !w.__mks.isEscalated({ caption: 'Brand', typeId: '5' }),
   deadlock: dlMove.length === 1 && dlMove[0].target.id === '1' && dlMove[0].vehicles[0].id === 702 && dlEqual.length === 0,
   activityBar: /Script wacht|bezig/.test(barText) && /Testtaak/.test(barText),
