@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.36.1
+// @version      7.36.2
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -1917,6 +1917,10 @@
     ],
   };
 
+  /* ------------------------------------------------------------------ */
+  /* VRU helpers: names, labels, game data access, buttons              */
+  /* ------------------------------------------------------------------ */
+
   // Game vehicle type id -> short label used in vehicle names, and a group for "same kind" matching
   const VEHICLE_LABELS = {
     1: 'TS',
@@ -2443,7 +2447,6 @@
       box.textContent = `${plan.length} voertuig(en) hernoemd. Herlaad de pagina om de nieuwe namen te zien.`;
     });
   }
-
   /* ------------------------------------------------------------------ */
   /* VRU panel (main page): tasks, hiring, expansion, advice, progress   */
   /* ------------------------------------------------------------------ */
