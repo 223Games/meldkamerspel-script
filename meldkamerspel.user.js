@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.37.1
+// @version      7.38.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -75,6 +75,7 @@
     { key: 'dispatchAssist', label: 'Alarmeerhulp in meldingsvenster', def: true, needsReload: true },
     { key: 'eventPriority', label: 'Evenementmeldingen bovenaan de prioriteiten en werklijst', def: true },
     { key: 'worklist', label: 'Werklijst: "Alarmeren → volgende uit mijn lijst"', def: false },
+    { key: 'completeOnly', label: 'Alleen alarmeren als ALLE benodigde voertuigen vrij zijn, anders melding overslaan', def: false },
     { key: 'queueBusyVehicles', label: 'Dooralarmeren bij tekort', def: true, needsReload: true },
     { key: 'autoReturnSurplus', label: 'Overbodige voertuigen terugsturen', def: true, needsReload: true },
     { key: 'coverageMap', label: 'Dekkingskaart (vrije TS per post)', def: true },
@@ -593,7 +594,7 @@
   /* Dispatch assistant (mission window): selects vehicles per mission */
   /* ------------------------------------------------------------------ */
 
-  async function runDispatchAssistant(doc, panel) {
+  async function runDispatchAssistant(doc, panel, { force = false } = {}) {
     panel.setText('Alarmeerhulp: bezig…');
     try {
       const typeId = getMissionTypeId(doc);
@@ -617,6 +618,12 @@
         if (DISPATCH_CATEGORIES[k].extension) missed.push(`${n}× ${DISPATCH_CATEGORIES[k].label}`);
       });
       recordNotOwned(missionId, missed, Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null);
+      // All-or-nothing: something owned is busy elsewhere, so leave this mission and keep the vehicles free for others
+      if (!force && setting('completeOnly') && Object.keys(short).length) {
+        recordShortage(missionId, short, {});
+        await holdMission(doc, panel, short, () => runDispatchAssistant(doc, panel, { force: true }));
+        return;
+      }
       const queued =
         CONFIG.queueBusyVehicles && Object.keys(short).length ? await queueBusyVehicles(doc, panel, short) : {};
       const resources = await selectForResources(doc, typeId);
@@ -1306,6 +1313,9 @@
         box.className = `alert alert-${level}`;
         content.innerHTML = html;
       },
+      append(node) {
+        content.append(node);
+      },
       appendHtml(html) {
         content.insertAdjacentHTML('beforeend', `<br>${html}`);
       },
@@ -1390,6 +1400,59 @@
     parts.push(seen ? `${seen}× afgerond` : 'nog niet eerder afgerond');
     if (best) parts.push(`👉 <b>${escapeHtml(best.a.caption)}</b>${best.missing ? ' (dekt niet alles)' : ''}`);
     panel.appendHtml(parts.join(' · '));
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Dispatch assistant: all-or-nothing (skip missions that cannot be     */
+  /* completed with the vehicles that are free right now)                 */
+  /* ------------------------------------------------------------------ */
+
+  /** Text for what is short, e.g. "1× HOvD, 2× AL". Pure. */
+  const shortText = (short) =>
+    Object.entries(short)
+      .map(([k, n]) => `${n}× ${DISPATCH_CATEGORIES[k]?.label || k}`)
+      .join(', ');
+
+  /**
+   * Unticks everything, marks the mission as skipped (the worklist leaves it alone for 10 min) and, after a short
+   * pause, opens the next mission of your priority list. "Toch deels alarmeren" cancels this and sends what is free.
+   */
+  async function holdMission(doc, panel, short, onForce) {
+    doc.querySelectorAll('#mission-form .vehicle_checkbox:checked').forEach((box) => box.click());
+    const currentId = (doc.location?.pathname || '').match(/\/missions\/(\d+)/)?.[1];
+    if (currentId) {
+      const done = sessionRead(WORKLIST_DONE, {});
+      done[currentId] = Date.now();
+      sessionWrite(WORKLIST_DONE, done);
+    }
+    const next = currentId ? await worklistNext(currentId).catch(() => null) : null;
+    panel.setHtml(
+      `<b>⏸ Overgeslagen: niet alles is nu beschikbaar</b> (${shortText(short)}). Er is niets gealarmeerd, je voertuigen blijven vrij voor andere meldingen.${
+        next ? ` Volgende: <b>${escapeHtml(next.caption)}</b>…` : ' Geen andere melding in je lijst.'
+      }`,
+      'warning',
+    );
+    const mk = (label, cls, fn) => {
+      const a = doc.createElement('a');
+      a.href = '#';
+      a.className = `btn btn-xs ${cls}`;
+      a.style.cssText = 'margin:4px 4px 0 0';
+      a.textContent = label;
+      a.addEventListener('click', (e) => {
+        e.preventDefault();
+        doc.documentElement.dataset.mksHoldCancel = '1';
+        fn();
+      });
+      return a;
+    };
+    const row = doc.createElement('div');
+    row.append(mk('Toch (deels) alarmeren', 'btn-warning', onForce));
+    if (next) row.append(mk('Volgende nu', 'btn-primary', () => (doc.location.href = `/missions/${next.id}`)));
+    panel.append(row);
+    if (next)
+      setTimeout(() => {
+        if (!doc.documentElement.dataset.mksHoldCancel) doc.location.href = `/missions/${next.id}`;
+      }, 2500);
   }
   /* ------------------------------------------------------------------ */
   /* VRU reference (Veiligheidsregio Utrecht, source: Brandbase)         */

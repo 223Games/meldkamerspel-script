@@ -31,6 +31,9 @@
         box.className = `alert alert-${level}`;
         content.innerHTML = html;
       },
+      append(node) {
+        content.append(node);
+      },
       appendHtml(html) {
         content.insertAdjacentHTML('beforeend', `<br>${html}`);
       },

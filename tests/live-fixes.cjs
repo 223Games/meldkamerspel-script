@@ -5,7 +5,7 @@ const { JSDOM } = require('jsdom');
 const path = require('path');
 
 const code = require('fs').readFileSync(path.join(__dirname, '..', 'meldkamerspel.user.js'), 'utf8');
-const expose = 'window.__mks = { updateCoverageMap, returnSurplusVehicles, initDispatchAssistant, parseMissingVehicles, addWorklistButton, followWorklist };\n})();';
+const expose = 'window.__mks = { updateCoverageMap, returnSurplusVehicles, initDispatchAssistant, holdMission, shortText, parseMissingVehicles, addWorklistButton, followWorklist };\n})();';
 const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, `\n${expose}`);
 if (body === code) throw new Error('footer not found');
 
@@ -127,6 +127,20 @@ w.eval('const GM_getValue=window.GM_getValue,GM_setValue=window.GM_setValue,GM_r
   await new Promise((r) => setTimeout(r, 1500));
   const ambSelected = [...ambWin.querySelectorAll('.vehicle_checkbox:checked')].map((c) => c.value);
 
+  // All-or-nothing: mission needs a TS (free) and a HOvD (owned elsewhere, none free) -> nothing stays ticked, mission skipped
+  w.__gm.opt_completeOnly = true;
+  const holdWin = new JSDOM(`<a id="mission_help" href="/einsaetze/5"></a><h1 id="missionH1">Grote brand</h1>
+    <table id="mission_vehicle_at_mission"><tbody></tbody></table><table id="mission_vehicle_driving"><tbody></tbody></table>
+    <form id="mission-form"><table><tbody id="vehicle_show_table_body_all">
+      <tr class="vehicle_select_table_tr" vehicle_type="TS 6/7" data-distance="1"><td><input type="checkbox" class="vehicle_checkbox" vehicle_type_id="17" value="71"></td></tr>
+    </tbody></table></form>`, { url: 'https://www.meldkamerspel.com/missions/78' }).window.document;
+  w.localStorage.setItem('mks_ha_mission_types_v1', JSON.stringify({ ts: Date.now(), data: { 5: { r: { firetrucks: 1, mobile_command_vehicles: 1 }, c: {} } } }));
+  w.__mks.initDispatchAssistant(holdWin);
+  await new Promise((r) => setTimeout(r, 1500));
+  const holdTicked = holdWin.querySelectorAll('.vehicle_checkbox:checked').length;
+  const holdText = holdWin.querySelector('.alert')?.textContent || '';
+  w.__gm.opt_completeOnly = false;
+
   // "brush" = nature fire vehicle: requirement brush + 1 TS, free TST-NB + TS → only the TST-NB (it covers both)
   const brushWin = new JSDOM(`<a id="mission_help" href="/einsaetze/3"></a><h1 id="missionH1">Natuurbrand</h1>
     <table id="mission_vehicle_at_mission"><tbody></tbody></table><table id="mission_vehicle_driving"><tbody></tbody></table>
@@ -200,6 +214,7 @@ w.eval('const GM_getValue=window.GM_getValue,GM_setValue=window.GM_setValue,GM_r
     worklistRedirects: redirected && gameNextDoc.location.href === '/missions/503' && !w.sessionStorage.getItem('mks_worklist_next'),
     brushRecognised: brushSelected.join() === '52' && !/brush/.test(brushText),
     patientAmbulance: ambSelected.join() === '61',
+    holdIncomplete: holdTicked === 0 && /Overgeslagen/.test(holdText),
     rietMissingText: (() => { const r = w.__mks.parseMissingVehicles('Missende voertuigen: 1 DB-RI of RIA, 1 DB-VI of VIA'); return r.missing.thatched_firefighting === 1 && r.missing.livestock_hoist === 1 && !r.unknown.length; })(),
     abMissingText: (() => { const r = w.__mks.parseMissingVehicles('Missende voertuigen: 1 Hoofd Officier van Dienst, 1 AB'); return r.missing.mobile_air_vehicles === 1 && !r.unknown.length; })(),
     policeAmbulanceMissingText: (() => { const r = w.__mks.parseMissingVehicles('Missende voertuigen: 1 Hulpverleningsvoertuig, 1 Noodhulpeenheid, 2 Noodhulpeenheden, 1 Ambulance'); return r.missing.heavy_rescue_vehicles === 1 && r.missing.police_cars === 3 && r.missing.ambulances === 1 && !r.unknown.length; })(),

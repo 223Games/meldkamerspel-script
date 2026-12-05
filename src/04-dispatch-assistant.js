@@ -2,7 +2,7 @@
   /* Dispatch assistant (mission window): selects vehicles per mission */
   /* ------------------------------------------------------------------ */
 
-  async function runDispatchAssistant(doc, panel) {
+  async function runDispatchAssistant(doc, panel, { force = false } = {}) {
     panel.setText('Alarmeerhulp: bezig…');
     try {
       const typeId = getMissionTypeId(doc);
@@ -26,6 +26,12 @@
         if (DISPATCH_CATEGORIES[k].extension) missed.push(`${n}× ${DISPATCH_CATEGORIES[k].label}`);
       });
       recordNotOwned(missionId, missed, Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null);
+      // All-or-nothing: something owned is busy elsewhere, so leave this mission and keep the vehicles free for others
+      if (!force && setting('completeOnly') && Object.keys(short).length) {
+        recordShortage(missionId, short, {});
+        await holdMission(doc, panel, short, () => runDispatchAssistant(doc, panel, { force: true }));
+        return;
+      }
       const queued =
         CONFIG.queueBusyVehicles && Object.keys(short).length ? await queueBusyVehicles(doc, panel, short) : {};
       const resources = await selectForResources(doc, typeId);
