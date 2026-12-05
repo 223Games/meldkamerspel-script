@@ -4,6 +4,9 @@
 
   async function runDispatchAssistant(doc, panel, { force = false } = {}) {
     panel.setText('Alarmeerhulp: bezig…');
+    // Warm the shared caches in parallel; later steps then find them ready instead of waiting one after another
+    fetchJson('/api/vehicles').catch(() => {});
+    loadMissionTypes().catch(() => {});
     try {
       const typeId = getMissionTypeId(doc);
       const { needed, notOwned, info, enRoute, missed } = await calculateNeeded(doc, typeId);

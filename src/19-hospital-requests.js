@@ -27,7 +27,7 @@
   let hospitalBusy = false;
   /** Answers every pending ambulance radio request (status 5) by itself. */
   async function answerHospitalRequests() {
-    if (hospitalBusy || !CONFIG.vru.autoHospital) return;
+    if (hospitalBusy || document.hidden || !CONFIG.vru.autoHospital) return;
     hospitalBusy = true;
     try {
       const vehicles = await fetchJson('/api/vehicles', { fresh: true });

@@ -71,6 +71,7 @@
       return out;
     };
     const shorts = Object.fromEntries(missions.map((m) => [m.id, shortOf(m, free)]));
+    const missionById = new Map(missions.map((m) => [m.id, m]));
     const stuck = (m) => Object.keys(shorts[m.id]).length > 0;
     const used = new Set();
     const suggestions = [];
@@ -87,7 +88,7 @@
           .filter((v) => (v.fms_real === FMS.DRIVING || v.fms_real === FMS.AT_MISSION) && v.target_id && String(v.target_id) !== target.id && !used.has(v.id) && vehicleCategories(v).includes(cat))
           // patients first: no ambulance leaves a scene, and nothing leaves a mission that still has patients
           .filter((v) => v.fms_real === FMS.DRIVING || (!vehicleCategories(v).includes('ambulances') && !patientMissions.has(String(v.target_id))))
-          .map((v) => ({ v, from: missions.find((m) => m.id === String(v.target_id)) }))
+          .map((v) => ({ v, from: missionById.get(String(v.target_id)) }))
           // the source mission must itself be stuck on a different category (so it cannot finish anyway)
           .filter(({ from }) => from && stuck(from) && Object.keys(shorts[from.id]).some((k) => k !== cat))
           // driving vehicles first (no work lost), then the least valuable source mission
@@ -148,12 +149,16 @@
 
   /** One autopilot round: recall vehicles from stuck missions, then alarm the mission that became complete. */
   async function runSmartDispatch() {
-    if (smartBusy || !setting('autoSmartDispatch')) return;
+    // Not while the tab is in the background or a mission window is open (the user is dispatching by hand)
+    if (smartBusy || document.hidden || document.querySelector('iframe.lightbox_iframe') || !setting('autoSmartDispatch')) return;
     smartBusy = true;
     try {
+      const missionRows = readMissionList('#mission_list');
+      // Cheap exit: nothing is waiting for vehicles, so there is nothing to untangle
+      if (!missionRows.some((m) => m.state !== 'green')) return;
       const [vehicles, buildings, types, credits] = await Promise.all([fetchJson('/api/vehicles'), fetchJson('/api/buildings'), loadMissionTypes(), loadMissionCredits()]);
       const plans = planRecalls({
-        missions: readMissionList('#mission_list'),
+        missions: missionRows,
         vehicles,
         enabledBuildings: new Set(buildings.filter((b) => b.enabled !== false).map((b) => b.id)),
         types,
@@ -188,5 +193,5 @@
 
   function startSmartDispatch() {
     setTimeout(runSmartDispatch, 15000);
-    setInterval(runSmartDispatch, 45e3);
+    setInterval(runSmartDispatch, 60e3);
   }

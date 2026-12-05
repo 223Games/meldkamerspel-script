@@ -18,7 +18,7 @@
     const before = countRows();
     log('Loading more vehicles via', button.textContent.trim());
     button.click();
-    for (let i = 0; i < 30 && countRows() === before; i++) await new Promise((r) => setTimeout(r, 200));
+    for (let i = 0; i < 60 && countRows() === before; i++) await new Promise((r) => setTimeout(r, 100));
     return countRows() > before;
   }
 
@@ -85,7 +85,7 @@
       const link = doc.querySelector('a[tabload="occupied"]');
       const activeTab = doc.querySelector('.nav-tabs li.active > a');
       link?.click(); // let the game load the tab its own way
-      for (let i = 0; i < 25 && !pane.querySelector('table'); i++) await new Promise((r) => setTimeout(r, 200));
+      for (let i = 0; i < 50 && !pane.querySelector('table'); i++) await new Promise((r) => setTimeout(r, 100));
       if (activeTab && activeTab !== link) activeTab.click(); // back to the tab the user was on
     }
     return [...pane.querySelectorAll('tr.vehicle_select_table_tr')];

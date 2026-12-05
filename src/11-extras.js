@@ -451,6 +451,7 @@
     };
     const everyMinute = () =>
       tick(async () => {
+        if (document.hidden) return; // nobody is looking: no map redraw, no extra requests
         await updateCoverageMap();
         if (setting('stuckWarnings')) {
           const stuck = findStuckVehicles(await fetchJson('/api/vehicles'));
