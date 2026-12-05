@@ -114,6 +114,19 @@ w.eval('const GM_getValue=window.GM_getValue,GM_setValue=window.GM_setValue,GM_r
   const waterSelected = [...waterWin.querySelectorAll('.vehicle_checkbox:checked')].map((c) => c.value);
   const waterText = waterWin.querySelector('.alert')?.textContent || '';
 
+  // Patient asks for an ambulance: not in the vehicle text, still selects the nearest free ambulance
+  const ambWin = new JSDOM(`<a id="mission_help" href="/einsaetze/4"></a><h1 id="missionH1">Verkeersongeval</h1>
+    <div class="mission_patient"><div class="alert alert-danger">We benodigen: ambulance</div></div>
+    <table id="mission_vehicle_at_mission"><tbody></tbody></table><table id="mission_vehicle_driving"><tbody></tbody></table>
+    <form id="mission-form"><table><tbody id="vehicle_show_table_body_all">
+      <tr class="vehicle_select_table_tr" vehicle_type="Ambulance" data-distance="3"><td><input type="checkbox" class="vehicle_checkbox" vehicle_type_id="16" value="61"></td></tr>
+      <tr class="vehicle_select_table_tr" vehicle_type="Ambulance" data-distance="9"><td><input type="checkbox" class="vehicle_checkbox" vehicle_type_id="16" value="62"></td></tr>
+    </tbody></table></form>`, { url: 'https://www.meldkamerspel.com/missions/77' }).window.document;
+  w.localStorage.setItem('mks_ha_mission_types_v1', JSON.stringify({ ts: Date.now(), data: { 4: { r: {}, c: {} } } }));
+  w.__mks.initDispatchAssistant(ambWin);
+  await new Promise((r) => setTimeout(r, 1500));
+  const ambSelected = [...ambWin.querySelectorAll('.vehicle_checkbox:checked')].map((c) => c.value);
+
   // "brush" = nature fire vehicle: requirement brush + 1 TS, free TST-NB + TS → only the TST-NB (it covers both)
   const brushWin = new JSDOM(`<a id="mission_help" href="/einsaetze/3"></a><h1 id="missionH1">Natuurbrand</h1>
     <table id="mission_vehicle_at_mission"><tbody></tbody></table><table id="mission_vehicle_driving"><tbody></tbody></table>
@@ -186,6 +199,7 @@ w.eval('const GM_getValue=window.GM_getValue,GM_setValue=window.GM_setValue,GM_r
     worklistPicksAlmostDone: wlText === '▶ Alarmeren → Bijna klaar' && gameNextClicked && pending?.id === '503',
     worklistRedirects: redirected && gameNextDoc.location.href === '/missions/503' && !w.sessionStorage.getItem('mks_worklist_next'),
     brushRecognised: brushSelected.join() === '52' && !/brush/.test(brushText),
+    patientAmbulance: ambSelected.join() === '61',
     rietMissingText: (() => { const r = w.__mks.parseMissingVehicles('Missende voertuigen: 1 DB-RI of RIA, 1 DB-VI of VIA'); return r.missing.thatched_firefighting === 1 && r.missing.livestock_hoist === 1 && !r.unknown.length; })(),
     abMissingText: (() => { const r = w.__mks.parseMissingVehicles('Missende voertuigen: 1 Hoofd Officier van Dienst, 1 AB'); return r.missing.mobile_air_vehicles === 1 && !r.unknown.length; })(),
     policeAmbulanceMissingText: (() => { const r = w.__mks.parseMissingVehicles('Missende voertuigen: 1 Hulpverleningsvoertuig, 1 Noodhulpeenheid, 2 Noodhulpeenheden, 1 Ambulance'); return r.missing.heavy_rescue_vehicles === 1 && r.missing.police_cars === 3 && r.missing.ambulances === 1 && !r.unknown.length; })(),

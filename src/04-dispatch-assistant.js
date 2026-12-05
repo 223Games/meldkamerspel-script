@@ -419,6 +419,15 @@
         log('Using requirements for type', typeId, type, '→', needed);
       }
 
+      // Patients asking for an ambulance ("We benodigen: ambulance") are not part of the vehicle text: count them here
+      const patientsWaiting = [...doc.querySelectorAll('.mission_patient .alert')].filter((el) => /benodigen:[\s\S]*ambulance/i.test(el.textContent)).length;
+      if (patientsWaiting && CATEGORIES.ambulances) {
+        const need = Math.max(0, patientsWaiting - (driving.ambulances || 0));
+        if (need > (needed.ambulances || 0)) needed.ambulances = need;
+        const covered = Math.min(patientsWaiting, driving.ambulances || 0);
+        if (covered) enRoute.ambulances = covered;
+      }
+
       return { needed, notOwned, info, enRoute, missed };
     }
 

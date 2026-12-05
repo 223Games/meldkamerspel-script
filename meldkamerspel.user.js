@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.33.0
+// @version      7.33.1
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -936,6 +936,15 @@
           needed[key] = Math.max(0, count - (driving[key] || 0) - (atMission[key] || 0));
         }
         log('Using requirements for type', typeId, type, '→', needed);
+      }
+
+      // Patients asking for an ambulance ("We benodigen: ambulance") are not part of the vehicle text: count them here
+      const patientsWaiting = [...doc.querySelectorAll('.mission_patient .alert')].filter((el) => /benodigen:[\s\S]*ambulance/i.test(el.textContent)).length;
+      if (patientsWaiting && CATEGORIES.ambulances) {
+        const need = Math.max(0, patientsWaiting - (driving.ambulances || 0));
+        if (need > (needed.ambulances || 0)) needed.ambulances = need;
+        const covered = Math.min(patientsWaiting, driving.ambulances || 0);
+        if (covered) enRoute.ambulances = covered;
       }
 
       return { needed, notOwned, info, enRoute, missed };
