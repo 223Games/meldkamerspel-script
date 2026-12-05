@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.45.0
+// @version      7.46.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -76,6 +76,7 @@
     { key: 'eventPriority', label: 'Evenementmeldingen bovenaan de prioriteiten en werklijst', def: true },
     { key: 'worklist', label: 'Werklijst: "Alarmeren → volgende uit mijn lijst"', def: false },
     { key: 'completeOnly', label: 'Alleen alarmeren als ALLE benodigde voertuigen vrij zijn, anders melding overslaan', def: false },
+    { key: 'autoAlarm', label: 'Autopiloot: meldingen zelf alarmeren (beste opbrengst eerst, alleen als alles vrij is)', def: true },
     { key: 'autoSmartDispatch', label: 'Autopiloot: vastgelopen meldingen automatisch oplossen (voertuigen terughalen + alarmeren)', def: true },
     { key: 'autoReleasePrisoners', label: 'Arrestant vrijlaten als je geen cel hebt (zodat de politie weer vrij is)', def: true },
     { key: 'activityBar', label: 'Statusbalk onderin: wat het script nu doet en wanneer de volgende ronde komt', def: true },
@@ -7444,34 +7445,65 @@ ${rows
   const smartRecent = (key) => Date.now() - (smartTouched.get(key) || 0) < SMART_COOLDOWN_MS;
 
   /**
-   * Alarms a mission in the background with the assistant's own selection. Only sends when EVERYTHING needed is
-   * available (all-or-nothing), otherwise nothing happens. Returns true when the alarm was sent.
+   * Alarms a mission in the background with the assistant's own selection (vehicles, plus water/pump top-up).
+   * Only sends when every needed VEHICLE is available (all-or-nothing). Returns 'sent', 'incomplete' (something
+   * needed is not free), 'nothing' (nothing to send) or 'error'.
    */
   async function alarmMissionInBackground(missionId) {
     const doc = await fetchDoc(`/missions/${missionId}`);
     const form = doc.getElementById('mission-form');
-    if (!form) return false;
-    const { needed } = await calculateNeeded(doc, getMissionTypeId(doc));
-    if (!Object.keys(needed).some((k) => needed[k] > 0)) return false;
+    if (!form) return 'nothing';
+    const typeId = getMissionTypeId(doc);
+    const { needed } = await calculateNeeded(doc, typeId);
+    if (!Object.keys(needed).some((k) => needed[k] > 0)) return 'nothing';
     const { selected, short } = selectVehicles(doc, needed);
-    if (!Object.keys(selected).length || Object.keys(short).length) return false;
+    if (Object.keys(short).length) return 'incomplete';
+    if (!Object.keys(selected).length) return 'nothing';
+    await selectForResources(doc, typeId).catch(() => []); // adds water/pump vehicles when they are free; never blocks
     const body = new FormData(form);
     body.set('commit', 'Alarmeren');
     const res = await fetch(form.getAttribute('action'), { method: 'POST', body, credentials: 'include' });
-    return res.ok;
+    return res.ok ? 'sent' : 'error';
+  }
+
+  const smartRetryAt = new Map(); // missionId -> earliest next attempt
+
+  /**
+   * Alarms open missions by itself, best-paying first, at most `maxTries` attempts per round. A mission that
+   * cannot be completed yet waits 3 minutes before the next attempt, so the round reaches the others too.
+   */
+  async function autoAlarmRound(missions, credits, maxTries = 10) {
+    if (!setting('autoAlarm')) return 0;
+    const openIds = new Set(
+      [...document.querySelectorAll('iframe.lightbox_iframe')].filter((f) => f.offsetParent !== null).map((f) => (f.src.match(/\/missions\/(\d+)/) || [])[1]),
+    );
+    const candidates = missions
+      .filter((m) => m.state !== 'green' && !openIds.has(m.id) && Date.now() >= (smartRetryAt.get(m.id) || 0))
+      .sort((a, b) => (credits[b.typeId] || 0) - (credits[a.typeId] || 0))
+      .slice(0, maxTries);
+    let sent = 0;
+    for (const m of candidates) {
+      const result = await alarmMissionInBackground(m.id).catch((e) => (log('auto alarm', m.id, e), 'error'));
+      smartRetryAt.set(m.id, Date.now() + (result === 'sent' ? 2 : 3) * 60e3);
+      if (result === 'sent') {
+        sent += 1;
+        activityNote('Autopiloot', `${m.caption} gealarmeerd (${formatClock(Date.now())})`);
+      }
+    }
+    return sent;
   }
 
   /** One autopilot round: recall vehicles from stuck missions, then alarm the mission that became complete. */
   async function runSmartDispatch() {
     // Not while the tab is in the background or a mission window is open (the user is dispatching by hand)
-    if (smartBusy || document.hidden || [...document.querySelectorAll('iframe.lightbox_iframe')].some((f) => f.offsetParent !== null) || !setting('autoSmartDispatch')) return;
+    if (smartBusy || document.hidden || !(setting('autoSmartDispatch') || setting('autoAlarm'))) return;
     smartBusy = true;
     try {
       const missionRows = readMissionList('#mission_list');
       // Cheap exit: nothing is waiting for vehicles, so there is nothing to untangle
       if (!missionRows.some((m) => m.state !== 'green')) return;
       const [vehicles, buildings, types, credits] = await Promise.all([fetchJson('/api/vehicles'), fetchJson('/api/buildings'), loadMissionTypes(), loadMissionCredits()]);
-      const plans = planRecalls({
+      const plans = !setting('autoSmartDispatch') ? [] : planRecalls({
         missions: missionRows,
         vehicles,
         enabledBuildings: new Set(buildings.filter((b) => b.enabled !== false).map((b) => b.id)),
@@ -7494,11 +7526,13 @@ ${rows
         }
         if (sent !== plan.vehicles.length) continue; // refused (prisoners?) or failed: do not alarm half
         await new Promise((r) => setTimeout(r, 4000)); // the recalled vehicles need a moment to show as free
-        const ok = await alarmMissionInBackground(plan.target.id).catch((e) => (log('smart alarm', e), false));
+        const ok = (await alarmMissionInBackground(plan.target.id).catch((e) => (log('smart alarm', e), 'error'))) === 'sent';
         log(`Autopilot: ${plan.vehicles.map((x) => x.caption).join(', ')} van ${plan.vehicles[0].fromCaption} naar ${plan.target.caption}: ${ok ? 'gealarmeerd' : 'nog niet compleet'}`);
         showToast(`Autopilot: ${plan.target.caption} ${ok ? 'gealarmeerd' : 'klaargezet'}`);
         activityNote('Autopiloot', `${plan.target.caption} ${ok ? 'gealarmeerd' : 'klaargezet'} (${formatClock(Date.now())})`);
       }
+      // After the recalls: alarm everything that can be completed, best-paying first
+      await autoAlarmRound(missionRows, credits);
     } catch (e) {
       log('smart dispatch', e);
     } finally {
@@ -7507,7 +7541,7 @@ ${rows
   }
 
   function startSmartDispatch() {
-    trackedInterval('Autopiloot', runSmartDispatch, 60e3, 15000);
+    trackedInterval('Autopiloot', runSmartDispatch, 30e3, 10000);
   }
   /* ------------------------------------------------------------------ */
   /* Activity bar: what the background tasks are doing (outside the VRU menu) */
