@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.44.0
+// @version      7.45.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -7059,10 +7059,15 @@ ${rows
    * `{ cell, release }`: hrefs or null.
    */
   function pickPrisonerLinks(doc) {
-    const links = [...doc.querySelectorAll('a[href*="/gefangene/"], a[href*="/prisoner"]')].map((a) => a.getAttribute('href'));
+    const anchors = [...doc.querySelectorAll('a[href*="/gefangene/"], a[href*="/prisoner"]')];
+    const cell = anchors.find((a) => !/entlassen/.test(a.getAttribute('href')));
+    const release = anchors.find((a) => /entlassen/.test(a.getAttribute('href')));
     return {
-      cell: links.find((h) => !/entlassen/.test(h)) || null,
-      release: links.find((h) => /entlassen/.test(h)) || null,
+      cell: cell?.getAttribute('href') || null,
+      release: release?.getAttribute('href') || null,
+      // the game's links may carry data-method (rails-ujs); a plain GET would then be ignored
+      cellMethod: (cell?.getAttribute('data-method') || 'get').toUpperCase(),
+      releaseMethod: (release?.getAttribute('data-method') || 'get').toUpperCase(),
     };
   }
 
@@ -7072,13 +7077,25 @@ ${rows
    */
   async function answerPrisonerRequest(vehicle) {
     const html = await fetch(`/vehicles/${vehicle.id}`, { credentials: 'include' }).then((r) => r.text());
-    const { cell, release } = pickPrisonerLinks(new DOMParser().parseFromString(html, 'text/html'));
-    const href = cell || (setting('autoReleasePrisoners') ? release : null);
-    if (!href) return;
-    await fetch(href, { credentials: 'include' });
-    log(cell ? 'cell chosen for' : 'prisoner released for', vehicle.caption, href);
-    activityNote('Ziekenhuis/cel', `${vehicle.caption}: ${cell ? 'cel gekozen' : 'arrestant vrijgelaten'} (${formatClock(Date.now())})`);
-    if (!cell) showToast(`👮 ${escapeHtml(vehicle.caption)}: arrestant vrijgelaten (je hebt geen cel). Bouw een politiebureau om arrestanten te vervoeren.`);
+    const links = pickPrisonerLinks(new DOMParser().parseFromString(html, 'text/html'));
+    const href = links.cell || (setting('autoReleasePrisoners') ? links.release : null);
+    if (!href) {
+      activityNote('Ziekenhuis/cel', `${vehicle.caption} wacht op cel, geen link gevonden`);
+      return;
+    }
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+    const res = await fetch(href, {
+      method: links.cell ? links.cellMethod : links.releaseMethod,
+      credentials: 'include',
+      headers: { 'X-CSRF-Token': csrf, 'X-Requested-With': 'XMLHttpRequest' },
+    });
+    // Check the result instead of assuming: is the vehicle still waiting?
+    const after = (await fetchJson('/api/vehicles', { fresh: true })).find((x) => x.id === vehicle.id);
+    const done = res.ok && after?.fms_real !== FMS.RADIO_REQUEST;
+    log(links.cell ? 'cell chosen for' : 'prisoner released for', vehicle.caption, href, res.status, done);
+    activityNote('Ziekenhuis/cel', `${vehicle.caption}: ${done ? (links.cell ? 'cel gekozen' : 'arrestant vrijgelaten') : `mislukt (HTTP ${res.status}), nog in wacht`} (${formatClock(Date.now())})`);
+    if (!done) return;
+    if (!links.cell) showToast(`👮 ${escapeHtml(vehicle.caption)}: arrestant vrijgelaten (je hebt geen cel). Bouw een politiebureau om arrestanten te vervoeren.`);
   }
 
   let hospitalBusy = false;

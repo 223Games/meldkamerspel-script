@@ -113,7 +113,7 @@ w.__mks.initActivityBar();
 const barText = w.document.body.textContent;
 const checks = {
   activityBar: /Script wacht|bezig/.test(barText) && /Testtaak/.test(barText),
-  prisonerLinks: pl.cell === null && /entlassen/.test(pl.release) && pl2.cell === '/vehicles/2/gefangene/9',
+  prisonerLinks: pl.cell === null && /entlassen/.test(pl.release) && pl.releaseMethod === "GET" && pl2.cell === '/vehicles/2/gefangene/9',
   recallScene: rcScene.length === 1 && rcScene[0].vehicles[0].atScene === true && rcPatients.length === 0 && rcAmb.length === 0,
   recallStuck: rc.length === 1 && rc[0].target.id === '2' && rc[0].vehicles[0].id === 501 && rc[0].vehicles[0].fromStuckOn.join() === 'platform_trucks' && rcNone.length === 0,
   planStepView: /POL 42/.test(v1.title) && v1.buttons.length === 1 && v1.buttons[0].textContent === 'Uitbouwen' && /09-48/.test(v2.title) && v2.buttons.length === 1,
