@@ -2,7 +2,7 @@
 const { JSDOM } = require('jsdom');
 const path = require('path');
 const code = require('fs').readFileSync(path.join(__dirname, '..', 'meldkamerspel.user.js'), 'utf8');
-const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep };\n})();');
+const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, vehicleCategories };\n})();');
 if (body === code) throw new Error('footer not found');
 const w = new JSDOM('<div id="mission_list"></div>', { url: 'https://www.meldkamerspel.com/', runScripts: 'outside-only' }).window;
 Object.assign(w, { GM_getValue: (k, d) => d, GM_setValue: () => {}, GM_registerMenuCommand: () => {}, GM_xmlhttpRequest: () => {}, unsafeWindow: w });
@@ -74,7 +74,21 @@ const hs = w.__mks.expansionSteps([], [{ id: 1, caption: 'AWB 09-111 X', buildin
 const hsNone = w.__mks.expansionSteps([], [{ id: 2, caption: 'Zkh', building_type: 2 }], [], 1e9, {}).some((x) => x.key === 'hospital');
 const v1 = w.__mks.describePlanStep({ kind: 'exp-level', icon: '🚔', title: 'POL 42', action: 'van level 1 naar level 2 + DA', why: 'plekken vol', url: '/buildings/1/expand' }, {});
 const v2 = w.__mks.describePlanStep({ kind: 'station', u: { code: '48', name: 'Utrecht Noord', specialists: [] } }, {});
+// Two HOvD (type 19): one is driving to mission A, which is stuck on an AL nobody has; mission B only needs a HOvD
+const rc = w.__mks.planRecalls({
+  missions: [
+    { id: '1', caption: 'Brand A', typeId: '10', state: 'red', missing: { missing: { platform_trucks: 1 }, unknown: [] } },
+    { id: '2', caption: 'Brand B', typeId: '11', state: 'red', missing: { missing: { mobile_command_vehicles: 1 }, unknown: [] } },
+  ],
+  vehicles: [{ id: 501, caption: 'HOvD 1', vehicle_type: 19, fms_real: 3, target_id: 1, building_id: 1 }, { id: 502, caption: 'AL 1', vehicle_type: 2, fms_real: 6, building_id: 1 }],
+  enabledBuildings: new Set([1]), types: {}, credits: { 10: 100, 11: 500 },
+});
+const rcNone = w.__mks.planRecalls({
+  missions: [{ id: '1', caption: 'Brand A', typeId: '10', state: 'red', missing: { missing: { mobile_command_vehicles: 1 }, unknown: [] } }],
+  vehicles: [{ id: 501, caption: 'HOvD 1', vehicle_type: 19, fms_real: 3, target_id: 1, building_id: 1 }], enabledBuildings: new Set([1]), types: {},
+});
 const checks = {
+  recallStuck: rc.length === 1 && rc[0].target.id === '2' && rc[0].vehicles[0].id === 501 && rc[0].vehicles[0].fromStuckOn.join() === 'platform_trucks' && rcNone.length === 0,
   planStepView: /POL 42/.test(v1.title) && v1.buttons.length === 1 && v1.buttons[0].textContent === 'Uitbouwen' && /09-48/.test(v2.title) && v2.buttons.length === 1,
   hospitalStep: !!hs && hs.cost === 200000 && hs.typeId === 2 && hs.value === 52 && !hsNone,
   pickHospital: w.__mks.pickHospitalLink(hospDoc) === '/vehicles/1/patient/4',

@@ -215,6 +215,7 @@
           })),
           section('🔎 Voertuig zoeken: waar hoort hij thuis?', renderVehicleFinder(fireStations, vehicles)),
           section('📋 Taken', renderTasks(tasks), (c) => ({ act: buttons(c, (t) => t === 'Claim').length })),
+          section('🔁 Dooralarmeren 2.0: vastgelopen meldingen', await renderSmartDispatch(buildings, vehicles), (c) => ({ act: c.querySelectorAll('[data-mks-recall]').length })),
           section('🧯 Meldingen blijven open? Stap voor stap', renderStuckGuide(buildings, vehicles), () => ({ act: stuckGuide(buildings, vehicles, readWaiting()).filter((st) => !st.ok).length })),
           section('⚠️ Personeelstekorten', renderStaffing(buildings, vehicles), () => ({ act: staffingStatus(buildings, vehicles).filter((r) => r.short).length })),
           section('👥 Werving', renderHiring(fireStations), (c) => ({ act: buttons(c, (t) => /^\d+ dagen werven$/.test(t)).length })),
@@ -370,6 +371,44 @@
         wrap.append(row);
       });
       if (open.length > 15) wrap.append(el(`<small class="text-muted">+ ${open.length - 15} meer op de takenpagina</small>`));
+      return wrap;
+    }
+
+    /* ---- Smart dispatch: recall vehicles that sit on a stuck mission ---- */
+    async function renderSmartDispatch(buildings, vehicles) {
+      const wrap = el('');
+      let suggestions = [];
+      try {
+        const [types, credits] = await Promise.all([loadMissionTypes(), loadMissionCredits()]);
+        suggestions = planRecalls({
+          missions: readMissionList('#mission_list'),
+          vehicles,
+          enabledBuildings: new Set(buildings.filter((b) => b.enabled !== false).map((b) => b.id)),
+          types,
+          credits,
+        });
+      } catch (e) {
+        return el(`<em>Kon de meldingen niet beoordelen: ${escapeHtml(e.message)}</em>`);
+      }
+      if (!suggestions.length)
+        return el('<em>Geen meldingen die elkaar blokkeren. ✅ (Een voertuig wordt pas teruggestuurd als de melding waar het naartoe rijdt toch niet af kan.)</em>');
+      wrap.append(el('<small class="text-muted">Deze voertuigen rijden nog naar een melding die toch vastloopt op iets anders. Terugsturen kost die melding niets; een andere melding kan er dan wel mee af. Er gebeurt niets zonder jouw klik.</small>'));
+      suggestions.forEach((s) => {
+        const names = s.vehicles.map((v) => escapeHtml(v.caption)).join(', ');
+        const row = el(`<div data-mks-recall style="margin:6px 0;padding:6px;border-left:4px solid #f0ad4e;background:rgba(255,255,255,0.04)">
+          <b>${escapeHtml(s.target.caption)}</b> kan compleet als je ${s.vehicles.length === 1 ? 'dit voertuig' : 'deze voertuigen'} terugstuurt:<br>
+          <small>${names} rijdt naar ${s.vehicles.map((v) => `<i>${escapeHtml(v.fromCaption)}</i> (mist daar nog ${v.fromStuckOn.map((k) => escapeHtml(DISPATCH_CATEGORIES[k]?.label || k)).join(', ')})`).join('; ')}</small></div>`);
+        const send = actionButton('Stuur terug naar post', async () => {
+          let ok = 0;
+          for (const v of s.vehicles) if (await recallVehicle(v.fromId, v.id).catch(() => false)) ok += 1;
+          setTimeout(render, 1500);
+          return ok === s.vehicles.length;
+        });
+        send.style.cssText = 'margin:4px 4px 0 0';
+        const open = el(`<a class="btn btn-xs btn-primary" href="/missions/${s.target.id}" target="_blank">Open ${escapeHtml(s.target.caption)}</a>`);
+        row.append(send, open);
+        wrap.append(row);
+      });
       return wrap;
     }
 

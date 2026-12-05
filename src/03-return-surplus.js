@@ -78,16 +78,9 @@
       });
     if (!surplus.length) return;
 
-    const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
     const returned = [];
     for (const { row, link } of surplus) {
-      const method = (link.getAttribute('data-method') || 'get').toUpperCase();
-      // Same call as the game's own button: return=mission_js answers with a small script instead of the whole page
-      const res = await fetch(link.getAttribute('href').replace('return=mission&', 'return=mission_js&'), {
-        method,
-        credentials: 'include',
-        headers: { 'X-CSRF-Token': csrf, 'X-Requested-With': 'XMLHttpRequest' },
-      });
+      const res = await followBackLink(link);
       const caption = row.querySelector('a[href^="/vehicles/"]')?.textContent.trim() || 'voertuig';
       if (res.ok) returned.push(caption);
       else console.warn('[MKS→HA] Back to station failed', caption, res.status, link.getAttribute('href'));
@@ -97,6 +90,17 @@
     const reason = Object.keys(missing).length ? 'niet nodig volgens missende voertuigen' : 'melding is al compleet';
     log(`Returned ${returned.length} surplus vehicles from`, missionId, returned);
     showToast(`↩️ Terug naar post (${escapeHtml(title)}, ${reason}): ${returned.map(escapeHtml).join(', ')}`);
+  }
+
+  /** Presses a "Retour post" link like the game's own button (return=mission_js answers with a small script). */
+  function followBackLink(link) {
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+    const method = (link.getAttribute('data-method') || 'get').toUpperCase();
+    return fetch(link.getAttribute('href').replace('return=mission&', 'return=mission_js&'), {
+      method,
+      credentials: 'include',
+      headers: { 'X-CSRF-Token': csrf, 'X-Requested-With': 'XMLHttpRequest' },
+    });
   }
 
   /** Small notice in the bottom-right corner of the main page. */
