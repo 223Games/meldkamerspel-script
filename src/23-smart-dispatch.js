@@ -11,6 +11,15 @@
     WT: 'water_tankers', AGS: 'hazmat_vehicles', CO: 'elw3', VEB: 'gwmess', WO: 'diver_units', VL: 'spokesman', SB: 'foam',
   };
 
+  /**
+   * How much a mission is worth when choosing between them: average credits, with a modest bonus for events
+   * (open days, exercises) because they usually pay well and expire. Pure.
+   */
+  function missionValue(mission, credits, eventBonus = setting('eventPriority')) {
+    const base = credits[mission.typeId] || 0;
+    return mission.isEvent && eventBonus ? base * 1.5 + 300 : base;
+  }
+
   /** Dispatch categories an API vehicle counts for. Pure. */
   function vehicleCategories(vehicle) {
     const keys = Object.entries(DISPATCH_CATEGORIES)
@@ -79,7 +88,7 @@
     const suggestions = [];
     [...missions]
       .filter(stuck)
-      .sort((a, b) => (credits[b.typeId] || 0) - (credits[a.typeId] || 0))
+      .sort((a, b) => (missionValue(b, credits)) - (missionValue(a, credits)))
       .forEach((target) => {
         const gaps = shorts[target.id];
         const cats = Object.keys(gaps);
@@ -94,9 +103,9 @@
           // The source mission must itself be stuck, so it cannot finish anyway: either on a different category,
           // or on the SAME scarce category but paying less (deadlock: two missions each wait for the other's unit,
           // so the better paying one gets it). Strictly less, so a vehicle never goes back and forth.
-          .filter(({ from }) => from && stuck(from) && (Object.keys(shorts[from.id]).some((k) => k !== cat) || (credits[target.typeId] || 0) > (credits[from.typeId] || 0)))
+          .filter(({ from }) => from && stuck(from) && (Object.keys(shorts[from.id]).some((k) => k !== cat) || (missionValue(target, credits)) > (missionValue(from, credits))))
           // driving vehicles first (no work lost), then the least valuable source mission
-          .sort((a, b) => (a.v.fms_real === FMS.DRIVING ? 0 : 1) - (b.v.fms_real === FMS.DRIVING ? 0 : 1) || (credits[a.from.typeId] || 0) - (credits[b.from.typeId] || 0));
+          .sort((a, b) => (a.v.fms_real === FMS.DRIVING ? 0 : 1) - (b.v.fms_real === FMS.DRIVING ? 0 : 1) || (missionValue(a.from, credits)) - (missionValue(b.from, credits)));
         if (candidates.length < gaps[cat]) return;
         const picked = candidates.slice(0, gaps[cat]);
         picked.forEach(({ v }) => used.add(v.id));
@@ -190,7 +199,7 @@
     });
     const candidates = missions
       .filter((m) => m.state !== 'green' && !openIds.has(m.id) && Date.now() >= (smartRetryAt.get(m.id) || 0))
-      .sort((a, b) => Number(escalated.has(b.id)) - Number(escalated.has(a.id)) || (credits[b.typeId] || 0) - (credits[a.typeId] || 0))
+      .sort((a, b) => Number(escalated.has(b.id)) - Number(escalated.has(a.id)) || (missionValue(b, credits)) - (missionValue(a, credits)))
       .slice(0, maxTries);
     let sent = 0;
     for (const m of candidates) {
@@ -210,7 +219,8 @@
     if (smartBusy || document.hidden || !(setting('autoSmartDispatch') || setting('autoAlarm'))) return;
     smartBusy = true;
     try {
-      const missionRows = readMissionList('#mission_list');
+      // Events (open days, exercises) sit in their own list; they count as missions too
+      const missionRows = [...readMissionList('#mission_list'), ...readMissionList('#mission_list_sicherheitswache').map((m) => ({ ...m, isEvent: true }))];
       // Cheap exit: nothing is waiting for vehicles, so there is nothing to untangle
       if (!missionRows.some((m) => m.state !== 'green')) return;
       const [vehicles, buildings, types, credits] = await Promise.all([fetchJson('/api/vehicles'), fetchJson('/api/buildings'), loadMissionTypes(), loadMissionCredits()]);
