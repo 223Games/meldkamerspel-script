@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.36.0
+// @version      7.36.1
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -233,6 +233,20 @@
     [BUILDING.POLICE_SMALL]: 2,
     [BUILDING.POLICE_HQ]: 2,
   };
+
+  /* ------------------------------------------------------------------ */
+  /* Game actions: the few GET/POST calls the script makes on the game    */
+  /* ------------------------------------------------------------------ */
+
+  /** Starts recruitment (`days` = 1-3 days) at a building. Returns true when the game accepted the request. */
+  async function startHiring(buildingId, days = CONFIG.vru.autoHireDays || 3) {
+    try {
+      const res = await fetch(`/buildings/${buildingId}/hire_do/${days}`, { credentials: 'include' });
+      return res.ok;
+    } catch (e) {
+      return false;
+    }
+  }
   /* ------------------------------------------------------------------ */
   /* Mission windows (lightbox iframes on the main page)                 */
   /* ------------------------------------------------------------------ */
@@ -2208,8 +2222,8 @@
 
     storage.set('pending_hire', null);
     if (building.hiring_phase > 0) return true; // already hiring
-    const res = await fetch(`/buildings/${building.id}/hire_do/${CONFIG.vru.autoHireDays}`, { credentials: 'include' });
-    log(`Hiring ${CONFIG.vru.autoHireDays} days for ${building.caption}`, res.status);
+    const ok = await startHiring(building.id, CONFIG.vru.autoHireDays);
+    log(`Hiring ${CONFIG.vru.autoHireDays} days for ${building.caption}`, ok);
     return true;
   }
 
@@ -2849,7 +2863,7 @@
       const idle = rows.filter((r) => !r.b.hiring_phase);
       if (idle.length > 1) {
         const all = actionButton(`Alle ${idle.length} posten zonder werving ${days} dagen laten werven`, async () => {
-          for (const r of idle) await fetch(`/buildings/${r.b.id}/hire_do/${days}`, { credentials: 'include' }).catch(() => {});
+          for (const r of idle) await startHiring(r.b.id, days);
           setTimeout(render, 500);
         });
         all.style.marginBottom = '6px';
@@ -2859,7 +2873,7 @@
         const row = el(`<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px">
           <span>${r.short ? '🔴' : '🟠'} <b>${escapeHtml(r.b.caption.trim())}</b><br><small class="text-muted">${r.have} personeel · ${r.cars} voertuigen · ${r.short ? 'voertuig kan niet uitrukken' : 'geen reserve'} · nodig ${r.need} · ${r.b.hiring_phase ? `werving loopt (${r.b.hiring_phase}d)` : 'werving staat uit'}</small></span><span class="mks-staff-actions"></span></div>`);
         const actions = row.querySelector('.mks-staff-actions');
-        if (!r.b.hiring_phase) actions.append(actionButton(`${days} dagen werven`, async () => (await fetch(`/buildings/${r.b.id}/hire_do/${days}`, { credentials: 'include' })).ok));
+        if (!r.b.hiring_phase) actions.append(actionButton(`${days} dagen werven`, async () => startHiring(r.b.id, days)));
         const direct = el(`<a class="btn btn-xs btn-default" target="_blank" href="/buildings/${r.b.id}/hire" title="Direct aannemen kost Coins, jij beslist">Direct (Coins)</a>`);
         direct.style.marginLeft = '4px';
         actions.append(direct);
@@ -2875,7 +2889,7 @@
       const notHiring = stations.filter((b) => !b.hiring_phase);
       const hiring = stations.filter((b) => b.hiring_phase);
       const hire = (b) => () =>
-        fetch(`/buildings/${b.id}/hire_do/${CONFIG.vru.autoHireDays || 3}`, { credentials: 'include' }).then((r) => r.ok);
+        startHiring(b.id);
 
       if (notHiring.length > 1) {
         const all = actionButton(`Alle ${notHiring.length} posten ${CONFIG.vru.autoHireDays || 3} dagen laten werven`, async () => {
@@ -5160,8 +5174,7 @@ ${rows
         .filter((v) => v.building_id === s.id)
         .reduce((n, v) => n + (v.max_personnel_override || typeInfo[v.vehicle_type]?.maxCrew || 0), 0);
       if (s.personal_count >= Math.max(MIN_STATION_PERSONNEL, crewNeeded)) continue;
-      const res = await fetch(`/buildings/${s.id}/hire_do/3`, { credentials: 'include' });
-      if (res.ok) started.push(`${s.caption.trim().replace(`${CONFIG.vru.prefix} `, '')} (${s.personal_count}/${crewNeeded})`);
+      if (await startHiring(s.id, 3)) started.push(`${s.caption.trim().replace(`${CONFIG.vru.prefix} `, '')} (${s.personal_count}/${crewNeeded})`);
     }
     if (started.length) showToast(`👥 Werving gestart (3 dagen): ${started.map(escapeHtml).join(', ')}`);
   }
@@ -6723,7 +6736,7 @@ ${rows
       for (const r of renames) await renameVehicle(r.id, r.to).catch((e) => log('rename failed', e));
       for (const id of hires) {
         done.hired[id] = Date.now();
-        if (CONFIG.vru.autoHireDays) await fetch(`/buildings/${id}/hire_do/${CONFIG.vru.autoHireDays}`, { credentials: 'include' }).catch(() => {});
+        if (CONFIG.vru.autoHireDays) await startHiring(id);
       }
       if (hires.length) storage.set('expansion_ops', done);
       if (renames.length || buildingRenames.length || hires.length) log(`Police/ambulance: ${buildingRenames.length} buildings + ${renames.length} vehicles renamed, ${hires.length} hiring started`);

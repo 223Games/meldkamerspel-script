@@ -843,8 +843,8 @@
 
     storage.set('pending_hire', null);
     if (building.hiring_phase > 0) return true; // already hiring
-    const res = await fetch(`/buildings/${building.id}/hire_do/${CONFIG.vru.autoHireDays}`, { credentials: 'include' });
-    log(`Hiring ${CONFIG.vru.autoHireDays} days for ${building.caption}`, res.status);
+    const ok = await startHiring(building.id, CONFIG.vru.autoHireDays);
+    log(`Hiring ${CONFIG.vru.autoHireDays} days for ${building.caption}`, ok);
     return true;
   }
 

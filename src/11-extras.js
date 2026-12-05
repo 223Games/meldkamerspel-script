@@ -434,8 +434,7 @@
         .filter((v) => v.building_id === s.id)
         .reduce((n, v) => n + (v.max_personnel_override || typeInfo[v.vehicle_type]?.maxCrew || 0), 0);
       if (s.personal_count >= Math.max(MIN_STATION_PERSONNEL, crewNeeded)) continue;
-      const res = await fetch(`/buildings/${s.id}/hire_do/3`, { credentials: 'include' });
-      if (res.ok) started.push(`${s.caption.trim().replace(`${CONFIG.vru.prefix} `, '')} (${s.personal_count}/${crewNeeded})`);
+      if (await startHiring(s.id, 3)) started.push(`${s.caption.trim().replace(`${CONFIG.vru.prefix} `, '')} (${s.personal_count}/${crewNeeded})`);
     }
     if (started.length) showToast(`👥 Werving gestart (3 dagen): ${started.map(escapeHtml).join(', ')}`);
   }

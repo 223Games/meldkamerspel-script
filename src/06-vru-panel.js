@@ -417,7 +417,7 @@
       const idle = rows.filter((r) => !r.b.hiring_phase);
       if (idle.length > 1) {
         const all = actionButton(`Alle ${idle.length} posten zonder werving ${days} dagen laten werven`, async () => {
-          for (const r of idle) await fetch(`/buildings/${r.b.id}/hire_do/${days}`, { credentials: 'include' }).catch(() => {});
+          for (const r of idle) await startHiring(r.b.id, days);
           setTimeout(render, 500);
         });
         all.style.marginBottom = '6px';
@@ -427,7 +427,7 @@
         const row = el(`<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px">
           <span>${r.short ? '🔴' : '🟠'} <b>${escapeHtml(r.b.caption.trim())}</b><br><small class="text-muted">${r.have} personeel · ${r.cars} voertuigen · ${r.short ? 'voertuig kan niet uitrukken' : 'geen reserve'} · nodig ${r.need} · ${r.b.hiring_phase ? `werving loopt (${r.b.hiring_phase}d)` : 'werving staat uit'}</small></span><span class="mks-staff-actions"></span></div>`);
         const actions = row.querySelector('.mks-staff-actions');
-        if (!r.b.hiring_phase) actions.append(actionButton(`${days} dagen werven`, async () => (await fetch(`/buildings/${r.b.id}/hire_do/${days}`, { credentials: 'include' })).ok));
+        if (!r.b.hiring_phase) actions.append(actionButton(`${days} dagen werven`, async () => startHiring(r.b.id, days)));
         const direct = el(`<a class="btn btn-xs btn-default" target="_blank" href="/buildings/${r.b.id}/hire" title="Direct aannemen kost Coins, jij beslist">Direct (Coins)</a>`);
         direct.style.marginLeft = '4px';
         actions.append(direct);
@@ -443,7 +443,7 @@
       const notHiring = stations.filter((b) => !b.hiring_phase);
       const hiring = stations.filter((b) => b.hiring_phase);
       const hire = (b) => () =>
-        fetch(`/buildings/${b.id}/hire_do/${CONFIG.vru.autoHireDays || 3}`, { credentials: 'include' }).then((r) => r.ok);
+        startHiring(b.id);
 
       if (notHiring.length > 1) {
         const all = actionButton(`Alle ${notHiring.length} posten ${CONFIG.vru.autoHireDays || 3} dagen laten werven`, async () => {

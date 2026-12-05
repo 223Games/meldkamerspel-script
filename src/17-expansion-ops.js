@@ -133,7 +133,7 @@
       for (const r of renames) await renameVehicle(r.id, r.to).catch((e) => log('rename failed', e));
       for (const id of hires) {
         done.hired[id] = Date.now();
-        if (CONFIG.vru.autoHireDays) await fetch(`/buildings/${id}/hire_do/${CONFIG.vru.autoHireDays}`, { credentials: 'include' }).catch(() => {});
+        if (CONFIG.vru.autoHireDays) await startHiring(id);
       }
       if (hires.length) storage.set('expansion_ops', done);
       if (renames.length || buildingRenames.length || hires.length) log(`Police/ambulance: ${buildingRenames.length} buildings + ${renames.length} vehicles renamed, ${hires.length} hiring started`);
