@@ -2,7 +2,7 @@
 const { JSDOM } = require('jsdom');
 const path = require('path');
 const code = require('fs').readFileSync(path.join(__dirname, '..', 'meldkamerspel.user.js'), 'utf8');
-const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, vehicleCategories, pickPrisonerLinks, initActivityBar, trackedInterval, activityNote };\n})();');
+const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, vehicleCategories, pickPrisonerLinks, isEscalated, initActivityBar, trackedInterval, activityNote };\n})();');
 if (body === code) throw new Error('footer not found');
 const w = new JSDOM('<div id="mission_list"></div>', { url: 'https://www.meldkamerspel.com/', runScripts: 'outside-only' }).window;
 Object.assign(w, { GM_getValue: (k, d) => d, GM_setValue: () => {}, GM_registerMenuCommand: () => {}, GM_xmlhttpRequest: () => {}, unsafeWindow: w });
@@ -123,6 +123,7 @@ const dl = (c1, c2) => w.__mks.planRecalls({
 const dlMove = dl(500, 100);
 const dlEqual = dl(100, 100);
 const checks = {
+  escalated: w.__mks.isEscalated({ caption: 'Brand in tram (Klein) Brand in tram (Middel), Weg 1', typeId: '5' }) && w.__mks.isEscalated({ caption: 'Brand', typeId: '6' }, '5') && !w.__mks.isEscalated({ caption: 'Brand in woning (Klein), Weg', typeId: '5' }, '5') && !w.__mks.isEscalated({ caption: 'Brand', typeId: '5' }),
   deadlock: dlMove.length === 1 && dlMove[0].target.id === '1' && dlMove[0].vehicles[0].id === 702 && dlEqual.length === 0,
   activityBar: /Script wacht|bezig/.test(barText) && /Testtaak/.test(barText),
   prisonerLinks: pl.cell === null && /entlassen/.test(pl.release) && pl.releaseMethod === "GET" && pl2.cell === '/vehicles/2/gefangene/9',

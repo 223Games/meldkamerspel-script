@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.47.0
+// @version      7.48.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -7469,6 +7469,16 @@ ${rows
   }
 
   const smartRetryAt = new Map(); // missionId -> earliest next attempt
+  const smartSeenType = new Map(); // missionId -> mission type id last seen (to notice escalations)
+
+  /**
+   * Escalated missions ("Brand in tram (Klein)" became "(Middel)"): the game changes the type and the caption lists
+   * both sizes. Detected by a type change since the last round, or by two size labels in the caption. Pure.
+   */
+  function isEscalated(mission, previousTypeId) {
+    const sizes = (mission.caption.match(/\((klein|middel|groot|zeer groot)\)/gi) || []).length;
+    return sizes >= 2 || (previousTypeId !== undefined && previousTypeId !== mission.typeId);
+  }
 
   /**
    * Alarms open missions by itself, best-paying first, at most `maxTries` attempts per round. A mission that
@@ -7479,9 +7489,18 @@ ${rows
     const openIds = new Set(
       [...document.querySelectorAll('iframe.lightbox_iframe')].filter((f) => f.offsetParent !== null).map((f) => (f.src.match(/\/missions\/(\d+)/) || [])[1]),
     );
+    // Escalated missions need MORE vehicles now: try them again right away and before the rest
+    const escalated = new Set();
+    missions.forEach((m) => {
+      if (isEscalated(m, smartSeenType.get(m.id))) {
+        escalated.add(m.id);
+        smartRetryAt.delete(m.id);
+      }
+      smartSeenType.set(m.id, m.typeId);
+    });
     const candidates = missions
       .filter((m) => m.state !== 'green' && !openIds.has(m.id) && Date.now() >= (smartRetryAt.get(m.id) || 0))
-      .sort((a, b) => (credits[b.typeId] || 0) - (credits[a.typeId] || 0))
+      .sort((a, b) => Number(escalated.has(b.id)) - Number(escalated.has(a.id)) || (credits[b.typeId] || 0) - (credits[a.typeId] || 0))
       .slice(0, maxTries);
     let sent = 0;
     for (const m of candidates) {
