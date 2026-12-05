@@ -466,10 +466,8 @@
         if (setting('autoClaimTasks')) await autoClaimTasks();
         if (setting('autoHire')) await autoHire();
       });
-    setTimeout(everyMinute, 8000);
-    setTimeout(everyTenMinutes, 20000);
-    setInterval(everyMinute, 60e3);
-    setInterval(everyTenMinutes, 10 * 60e3);
+    trackedInterval('Kaart en waarschuwingen', everyMinute, 60e3, 8000);
+    trackedInterval('Rapport en automatiseringen', everyTenMinutes, 10 * 60e3, 20000);
     // Vehicle status changes: refresh the map soon after
     let mapRefresh = null;
     const original = unsafeWindow.radioMessage;

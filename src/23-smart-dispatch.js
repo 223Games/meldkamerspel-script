@@ -183,6 +183,7 @@
         const ok = await alarmMissionInBackground(plan.target.id).catch((e) => (log('smart alarm', e), false));
         log(`Autopilot: ${plan.vehicles.map((x) => x.caption).join(', ')} van ${plan.vehicles[0].fromCaption} naar ${plan.target.caption}: ${ok ? 'gealarmeerd' : 'nog niet compleet'}`);
         showToast(`Autopilot: ${plan.target.caption} ${ok ? 'gealarmeerd' : 'klaargezet'}`);
+        activityNote('Autopiloot', `${plan.target.caption} ${ok ? 'gealarmeerd' : 'klaargezet'} (${formatClock(Date.now())})`);
       }
     } catch (e) {
       log('smart dispatch', e);
@@ -192,6 +193,5 @@
   }
 
   function startSmartDispatch() {
-    setTimeout(runSmartDispatch, 15000);
-    setInterval(runSmartDispatch, 60e3);
+    trackedInterval('Autopiloot', runSmartDispatch, 60e3, 15000);
   }

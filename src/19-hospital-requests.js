@@ -47,6 +47,7 @@
     if (!href) return;
     await fetch(href, { credentials: 'include' });
     log(cell ? 'cell chosen for' : 'prisoner released for', vehicle.caption, href);
+    activityNote('Ziekenhuis/cel', `${vehicle.caption}: ${cell ? 'cel gekozen' : 'arrestant vrijgelaten'} (${formatClock(Date.now())})`);
     if (!cell) showToast(`👮 ${escapeHtml(vehicle.caption)}: arrestant vrijgelaten (je hebt geen cel). Bouw een politiebureau om arrestanten te vervoeren.`);
   }
 
@@ -65,6 +66,7 @@
         if (href) {
           await fetch(href, { credentials: 'include' });
           log('hospital chosen for', v.caption, href);
+          activityNote('Ziekenhuis/cel', `${v.caption} naar ziekenhuis (${formatClock(Date.now())})`);
         }
       }
     } catch (e) {

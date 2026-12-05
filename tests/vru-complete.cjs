@@ -2,7 +2,7 @@
 const { JSDOM } = require('jsdom');
 const path = require('path');
 const code = require('fs').readFileSync(path.join(__dirname, '..', 'meldkamerspel.user.js'), 'utf8');
-const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, vehicleCategories, pickPrisonerLinks };\n})();');
+const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, vehicleCategories, pickPrisonerLinks, initActivityBar, trackedInterval, activityNote };\n})();');
 if (body === code) throw new Error('footer not found');
 const w = new JSDOM('<div id="mission_list"></div>', { url: 'https://www.meldkamerspel.com/', runScripts: 'outside-only' }).window;
 Object.assign(w, { GM_getValue: (k, d) => d, GM_setValue: () => {}, GM_registerMenuCommand: () => {}, GM_xmlhttpRequest: () => {}, unsafeWindow: w });
@@ -107,7 +107,12 @@ const pdoc = new w.DOMParser().parseFromString('<a href="/missions/1/gefangene/e
 const pdoc2 = new w.DOMParser().parseFromString('<a href="/vehicles/2/gefangene/9">Cel</a><a href="/missions/1/gefangene/entlassen?vehicle_id=2">x</a>', 'text/html');
 const pl = w.__mks.pickPrisonerLinks(pdoc);
 const pl2 = w.__mks.pickPrisonerLinks(pdoc2);
+w.__mks.trackedInterval('Testtaak', async () => { w.__mks.activityNote('Testtaak', 'klaar'); }, 60000, 10);
+Object.defineProperty(w.document, 'hidden', { value: false, configurable: true });
+w.__mks.initActivityBar();
+const barText = w.document.body.textContent;
 const checks = {
+  activityBar: /Script wacht|bezig/.test(barText) && /Testtaak/.test(barText),
   prisonerLinks: pl.cell === null && /entlassen/.test(pl.release) && pl2.cell === '/vehicles/2/gefangene/9',
   recallScene: rcScene.length === 1 && rcScene[0].vehicles[0].atScene === true && rcPatients.length === 0 && rcAmb.length === 0,
   recallStuck: rc.length === 1 && rc[0].target.id === '2' && rc[0].vehicles[0].id === 501 && rc[0].vehicles[0].fromStuckOn.join() === 'platform_trucks' && rcNone.length === 0,

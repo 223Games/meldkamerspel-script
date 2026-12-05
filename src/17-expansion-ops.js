@@ -145,8 +145,6 @@
   }
 
   function startExpansionOps() {
-    setTimeout(runExpansionOps, 5000);
-    setInterval(runExpansionOps, 5 * 60e3);
-    setTimeout(answerHospitalRequests, 8000);
-    setInterval(answerHospitalRequests, 20e3);
+    trackedInterval('Politie/ambulance-taken', runExpansionOps, 5 * 60e3, 5000);
+    trackedInterval('Ziekenhuis/cel', answerHospitalRequests, 20e3, 8000);
   }

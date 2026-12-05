@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.43.0
+// @version      7.44.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -78,6 +78,7 @@
     { key: 'completeOnly', label: 'Alleen alarmeren als ALLE benodigde voertuigen vrij zijn, anders melding overslaan', def: false },
     { key: 'autoSmartDispatch', label: 'Autopiloot: vastgelopen meldingen automatisch oplossen (voertuigen terughalen + alarmeren)', def: true },
     { key: 'autoReleasePrisoners', label: 'Arrestant vrijlaten als je geen cel hebt (zodat de politie weer vrij is)', def: true },
+    { key: 'activityBar', label: 'Statusbalk onderin: wat het script nu doet en wanneer de volgende ronde komt', def: true },
     { key: 'queueBusyVehicles', label: 'Dooralarmeren bij tekort', def: true, needsReload: true },
     { key: 'autoReturnSurplus', label: 'Overbodige voertuigen terugsturen', def: true, needsReload: true },
     { key: 'coverageMap', label: 'Dekkingskaart (vrije TS per post)', def: true },
@@ -157,6 +158,7 @@
       startExtras();
       if (CONFIG.vru.enabled) startExpansionOps();
       startSmartDispatch();
+      initActivityBar();
     }
     // Page opened directly (or Tampermonkey injected into the frame)
     initPage(document);
@@ -5339,10 +5341,8 @@ ${rows
         if (setting('autoClaimTasks')) await autoClaimTasks();
         if (setting('autoHire')) await autoHire();
       });
-    setTimeout(everyMinute, 8000);
-    setTimeout(everyTenMinutes, 20000);
-    setInterval(everyMinute, 60e3);
-    setInterval(everyTenMinutes, 10 * 60e3);
+    trackedInterval('Kaart en waarschuwingen', everyMinute, 60e3, 8000);
+    trackedInterval('Rapport en automatiseringen', everyTenMinutes, 10 * 60e3, 20000);
     // Vehicle status changes: refresh the map soon after
     let mapRefresh = null;
     const original = unsafeWindow.radioMessage;
@@ -6881,10 +6881,8 @@ ${rows
   }
 
   function startExpansionOps() {
-    setTimeout(runExpansionOps, 5000);
-    setInterval(runExpansionOps, 5 * 60e3);
-    setTimeout(answerHospitalRequests, 8000);
-    setInterval(answerHospitalRequests, 20e3);
+    trackedInterval('Politie/ambulance-taken', runExpansionOps, 5 * 60e3, 5000);
+    trackedInterval('Ziekenhuis/cel', answerHospitalRequests, 20e3, 8000);
   }
   /* ------------------------------------------------------------------ */
   /* Vehicle shop of police bureaus / ambulance posts: what belongs here   */
@@ -7079,6 +7077,7 @@ ${rows
     if (!href) return;
     await fetch(href, { credentials: 'include' });
     log(cell ? 'cell chosen for' : 'prisoner released for', vehicle.caption, href);
+    activityNote('Ziekenhuis/cel', `${vehicle.caption}: ${cell ? 'cel gekozen' : 'arrestant vrijgelaten'} (${formatClock(Date.now())})`);
     if (!cell) showToast(`👮 ${escapeHtml(vehicle.caption)}: arrestant vrijgelaten (je hebt geen cel). Bouw een politiebureau om arrestanten te vervoeren.`);
   }
 
@@ -7097,6 +7096,7 @@ ${rows
         if (href) {
           await fetch(href, { credentials: 'include' });
           log('hospital chosen for', v.caption, href);
+          activityNote('Ziekenhuis/cel', `${v.caption} naar ziekenhuis (${formatClock(Date.now())})`);
         }
       }
     } catch (e) {
@@ -7480,6 +7480,7 @@ ${rows
         const ok = await alarmMissionInBackground(plan.target.id).catch((e) => (log('smart alarm', e), false));
         log(`Autopilot: ${plan.vehicles.map((x) => x.caption).join(', ')} van ${plan.vehicles[0].fromCaption} naar ${plan.target.caption}: ${ok ? 'gealarmeerd' : 'nog niet compleet'}`);
         showToast(`Autopilot: ${plan.target.caption} ${ok ? 'gealarmeerd' : 'klaargezet'}`);
+        activityNote('Autopiloot', `${plan.target.caption} ${ok ? 'gealarmeerd' : 'klaargezet'} (${formatClock(Date.now())})`);
       }
     } catch (e) {
       log('smart dispatch', e);
@@ -7489,8 +7490,94 @@ ${rows
   }
 
   function startSmartDispatch() {
-    setTimeout(runSmartDispatch, 15000);
-    setInterval(runSmartDispatch, 60e3);
+    trackedInterval('Autopiloot', runSmartDispatch, 60e3, 15000);
+  }
+  /* ------------------------------------------------------------------ */
+  /* Activity bar: what the background tasks are doing (outside the VRU menu) */
+  /* ------------------------------------------------------------------ */
+
+  const activityTasks = new Map(); // name -> { name, ms, running, startedAt, lastAt, lastMs, note, nextAt, error }
+  let activityBar = null;
+
+  const formatClock = (ts) => new Date(ts).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const formatSeconds = (ms) => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);
+
+  /** Lets a running task leave a short result line for the bar ("Brand B gealarmeerd"). */
+  function activityNote(name, text) {
+    const task = activityTasks.get(name);
+    if (task) task.note = text;
+  }
+
+  /**
+   * Runs `fn` now and then every `ms`, and records for the bar when it runs, how long it takes and when it runs next.
+   * A run that is still busy is not started again.
+   */
+  function trackedInterval(name, fn, ms, firstDelay = 5000) {
+    const task = { name, ms, running: false, startedAt: 0, lastAt: 0, lastMs: 0, note: '', nextAt: Date.now() + firstDelay, error: '' };
+    activityTasks.set(name, task);
+    const run = async () => {
+      task.nextAt = Date.now() + ms;
+      if (task.running) return;
+      task.running = true;
+      task.startedAt = Date.now();
+      task.error = '';
+      try {
+        await fn();
+      } catch (e) {
+        task.error = e.message || String(e);
+      } finally {
+        task.running = false;
+        task.lastAt = Date.now();
+        task.lastMs = task.lastAt - task.startedAt;
+      }
+    };
+    setTimeout(run, firstDelay);
+    setInterval(run, ms);
+  }
+
+  function renderActivityBar() {
+    if (!activityBar || document.hidden) return;
+    const tasks = [...activityTasks.values()];
+    const busy = tasks.filter((t) => t.running);
+    const soonest = [...tasks].sort((a, b) => a.nextAt - b.nextAt)[0];
+    const lastNote = [...tasks].filter((t) => t.note).sort((a, b) => b.lastAt - a.lastAt)[0];
+    const head = busy.length
+      ? `⏳ ${busy.map((t) => `${escapeHtml(t.name)} bezig (${Math.max(0, Math.round((Date.now() - t.startedAt) / 1000))}s)`).join(', ')}`
+      : `✅ Script wacht${soonest ? ` · ${escapeHtml(soonest.name)} over ${Math.max(0, Math.round((soonest.nextAt - Date.now()) / 1000))}s` : ''}`;
+    const tail = lastNote ? ` · ${escapeHtml(lastNote.note)}` : '';
+    const detail = activityBar.dataset.open
+      ? `<table style="margin-top:4px;border-collapse:collapse;width:100%">${tasks
+          .map(
+            (t) => `<tr><td style="padding:1px 8px 1px 0">${t.running ? '⏳' : t.error ? '⚠️' : '✓'} ${escapeHtml(t.name)}</td>
+              <td style="padding:1px 8px 1px 0">${t.lastAt ? `${formatClock(t.lastAt)} · ${formatSeconds(t.lastMs)}` : 'nog niet gedraaid'}</td>
+              <td style="padding:1px 8px 1px 0">volgende ${Math.max(0, Math.round((t.nextAt - Date.now()) / 1000))}s</td>
+              <td>${escapeHtml(t.error || t.note || '')}</td></tr>`,
+          )
+          .join('')}</table>`
+      : '';
+    // Only touch the DOM when something changed (this runs every second)
+    const html = `<div style="white-space:nowrap">${head}${tail}</div>${detail}`;
+    if (activityBar.dataset.html !== html) {
+      activityBar.dataset.html = html;
+      activityBar.innerHTML = html;
+    }
+  }
+
+  function initActivityBar() {
+    if (!isMainPage || activityBar || !setting('activityBar')) return;
+    activityBar = document.createElement('div');
+    activityBar.style.cssText =
+      'position:fixed;left:84px;bottom:12px;z-index:9998;background:rgba(20,20,20,.85);color:#ddd;font:12px/1.3 sans-serif;padding:5px 10px;border-radius:6px;cursor:pointer;max-width:calc(100vw - 500px);box-shadow:0 1px 4px rgba(0,0,0,.4)';
+    activityBar.title = 'Klik voor details van de achtergrondtaken';
+    activityBar.addEventListener('click', () => {
+      if (activityBar.dataset.open) delete activityBar.dataset.open;
+      else activityBar.dataset.open = '1';
+      activityBar.dataset.html = '';
+      renderActivityBar();
+    });
+    document.body.append(activityBar);
+    renderActivityBar();
+    setInterval(renderActivityBar, 1000);
   }
   boot();
 })();
