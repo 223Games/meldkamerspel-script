@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.50.0
+// @version      7.51.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -80,6 +80,7 @@
     { key: 'autoSmartDispatch', label: 'Autopiloot: vastgelopen meldingen automatisch oplossen (voertuigen terughalen + alarmeren)', def: true },
     { key: 'autoReleasePrisoners', label: 'Arrestant vrijlaten als je geen cel hebt (zodat de politie weer vrij is)', def: true },
     { key: 'activityBar', label: 'Statusbalk onderin: wat het script nu doet en wanneer de volgende ronde komt', def: true },
+    { key: 'autoFireNames', label: 'Brandweer: specials zonder VRU-naam (bijv. DA-VL) automatisch een passende naam geven', def: true },
     { key: 'queueBusyVehicles', label: 'Dooralarmeren bij tekort', def: true, needsReload: true },
     { key: 'autoReturnSurplus', label: 'Overbodige voertuigen terugsturen', def: true, needsReload: true },
     { key: 'coverageMap', label: 'Dekkingskaart (vrije TS per post)', def: true },
@@ -6884,6 +6885,7 @@ ${rows
   function startExpansionOps() {
     trackedInterval('Politie/ambulance-taken', runExpansionOps, 5 * 60e3, 5000);
     trackedInterval('Ziekenhuis/cel', answerHospitalRequests, 20e3, 8000);
+    trackedInterval('Brandweer-namen', runFireNaming, 5 * 60e3, 12000);
   }
   /* ------------------------------------------------------------------ */
   /* Vehicle shop of police bureaus / ambulance posts: what belongs here   */
@@ -7665,6 +7667,67 @@ ${rows
     document.body.append(activityBar);
     renderActivityBar();
     setInterval(renderActivityBar, 1000);
+  }
+  /* ------------------------------------------------------------------ */
+  /* Fire vehicles that do not belong to a post's official VRU list      */
+  /* (a DA-VL in De Bilt, a DB-VI in Oudewater): give them a fitting name */
+  /* ------------------------------------------------------------------ */
+
+  // Specialist kinds that get a call sign "09-<post><suffix>" like the VRU's own (09-0497 CO, 09-0289 VEB, 09-5129 AGS)
+  const FIRE_SPECIALIST_TYPES = new Set([3, 19, 24, 31, 5, 11, 56, 153, 154, 155]);
+  // Suffix guesses for kinds nobody named yet: continues the VRU's trailer numbering (DB-RI 67, RIA 68 → DB-VI 69)
+  const FIRE_SUFFIX_GUESS = { ...SPECIALIST_SUFFIX, 3: '01', 153: '67', 154: '68', 155: '69' };
+
+  /** Most used call-sign suffix per vehicle type, learned from vehicles that already have a VRU name on their own post. Pure. */
+  function learnSuffixes(buildings, vehicles) {
+    const codeOf = Object.fromEntries(buildings.map((b) => [b.id, stationCodeFromName(b.caption)]));
+    const counts = {};
+    vehicles.forEach((v) => {
+      const m = (v.caption || '').match(/09-(\d{2})(\d{2})\b/);
+      if (!m || m[1] !== codeOf[v.building_id]) return;
+      const byType = (counts[v.vehicle_type] ||= {});
+      byType[m[2]] = (byType[m[2]] || 0) + 1;
+    });
+    return Object.fromEntries(
+      Object.entries(counts).map(([type, bySuffix]) => [type, Object.entries(bySuffix).sort((a, b) => b[1] - a[1])[0][0]]),
+    );
+  }
+
+  /**
+   * Renames for unnamed specialist vehicles on fire posts. `to` = "BRW 09-0895 VL": post number + the suffix this kind
+   * already uses elsewhere (else the VRU table / a guess); a taken number moves up by one. Pure.
+   */
+  function planFireRenames(buildings, vehicles) {
+    const suffixes = { ...FIRE_SUFFIX_GUESS, ...learnSuffixes(buildings, vehicles) };
+    const posts = Object.fromEntries(buildings.filter((b) => b.building_type === BUILDING.FIRE || b.building_type === BUILDING.FIRE_SMALL).map((b) => [b.id, stationCodeFromName(b.caption)]));
+    const used = new Set(vehicles.map((v) => (v.caption || '').match(/09-(\d{4})\b/)?.[1]).filter(Boolean));
+    const plan = [];
+    vehicles
+      .filter((v) => FIRE_SPECIALIST_TYPES.has(v.vehicle_type) && posts[v.building_id] && !/09-\d{4}/.test(v.caption || ''))
+      .forEach((v) => {
+        const code = posts[v.building_id];
+        let n = parseInt(suffixes[v.vehicle_type], 10);
+        if (!Number.isFinite(n)) return;
+        while (n <= 99 && used.has(`${code}${String(n).padStart(2, '0')}`)) n += 1;
+        if (n > 99) return;
+        const suffix = `${code}${String(n).padStart(2, '0')}`;
+        used.add(suffix);
+        const label = labelOf(v.vehicle_type) || (v.caption || '').trim();
+        plan.push({ id: v.id, from: v.caption, to: `${CONFIG.vru.prefix} 09-${suffix} ${label}`.trim() });
+      });
+    return plan;
+  }
+
+  async function runFireNaming() {
+    if (!CONFIG.vru.enabled || !setting('autoFireNames')) return;
+    const [buildings, vehicles] = await Promise.all([fetchJson('/api/buildings'), fetchJson('/api/vehicles', { fresh: true })]);
+    const plan = planFireRenames(buildings, vehicles);
+    for (const r of plan) {
+      if (await renameVehicle(r.id, r.to).catch(() => false)) {
+        activityNote('Brandweer-namen', `${r.from.trim()} → ${r.to}`);
+        showToast(`🏷️ Hernoemd: ${escapeHtml(r.from.trim())} → <b>${escapeHtml(r.to)}</b>`);
+      }
+    }
   }
   boot();
 })();

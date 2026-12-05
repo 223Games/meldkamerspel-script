@@ -2,7 +2,7 @@
 const { JSDOM } = require('jsdom');
 const path = require('path');
 const code = require('fs').readFileSync(path.join(__dirname, '..', 'meldkamerspel.user.js'), 'utf8');
-const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, vehicleCategories, pickPrisonerLinks, isEscalated, missionValue, initActivityBar, trackedInterval, activityNote };\n})();');
+const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, vehicleCategories, pickPrisonerLinks, isEscalated, missionValue, planFireRenames, learnSuffixes, initActivityBar, trackedInterval, activityNote };\n})();');
 if (body === code) throw new Error('footer not found');
 const w = new JSDOM('<div id="mission_list"></div>', { url: 'https://www.meldkamerspel.com/', runScripts: 'outside-only' }).window;
 Object.assign(w, { GM_getValue: (k, d) => d, GM_setValue: () => {}, GM_registerMenuCommand: () => {}, GM_xmlhttpRequest: () => {}, unsafeWindow: w });
@@ -132,7 +132,17 @@ const unownedRc = w.__mks.planRecalls({
   vehicles: [{ id: 501, caption: 'HOvD 1', vehicle_type: 19, fms_real: 3, target_id: 1, building_id: 1 }, { id: 502, caption: 'AL 1', vehicle_type: 2, fms_real: 6, building_id: 1 }],
   enabledBuildings: new Set([1]), types: {}, credits: { 10: 100, 11: 500 },
 });
+const fb = [{ id: 1, caption: 'BRW 09-08 De Bilt', building_type: 0 }, { id: 2, caption: 'BRW 09-04 Bunschoten', building_type: 0 }, { id: 3, caption: 'BRW 09-29 Oudewater', building_type: 0 }];
+const fv = [
+  { id: 10, building_id: 1, vehicle_type: 56, caption: 'DA-VL' },
+  { id: 11, building_id: 2, vehicle_type: 31, caption: 'BRW 09-0497 CO' },
+  { id: 12, building_id: 1, vehicle_type: 31, caption: 'CO' },
+  { id: 13, building_id: 3, vehicle_type: 155, caption: 'DB-VI' },
+  { id: 14, building_id: 1, vehicle_type: 3, caption: 'BRW 09-0801 OvD' },
+];
+const fnPlan = w.__mks.planFireRenames(fb, fv);
 const checks = {
+  fireNames: fnPlan.length === 3 && fnPlan.find((r) => r.id === 10).to === "BRW 09-0895 VL" && fnPlan.find((r) => r.id === 12).to === 'BRW 09-0897 CO' && fnPlan.find((r) => r.id === 13).to === 'BRW 09-2969 DB-VI',
   eventValue: w.__mks.missionValue({ typeId: '1', isEvent: true }, { 1: 1000 }) === 1800 && w.__mks.missionValue({ typeId: '1' }, { 1: 1000 }) === 1000,
   unownedIgnored: unownedRc.length === 1 && unownedRc[0].target.id === '2',
   escalated: w.__mks.isEscalated({ caption: 'Brand in tram (Klein) Brand in tram (Middel), Weg 1', typeId: '5' }) && w.__mks.isEscalated({ caption: 'Brand', typeId: '6' }, '5') && !w.__mks.isEscalated({ caption: 'Brand in woning (Klein), Weg', typeId: '5' }, '5') && !w.__mks.isEscalated({ caption: 'Brand', typeId: '5' }),
