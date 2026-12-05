@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.33.2
+// @version      7.34.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -60,6 +60,7 @@
       prefix: 'BRW', // all stations and vehicles start with this
       defaultBuildingType: 17, // 17 = Brandweer, Kazerne (klein), 0 = Kazerne
       startVehicleTypeId: 17, // 17 = TS 6/7 (1 = TS 8/9, 9 = TS 4/5)
+      autoHospital: true, // answer ambulance radio requests ("Spraakaanvraag") with the best hospital
       autoHireDays: 3, // start recruitment after building (0 = off)
       panel: true, // 🚒 VRU panel on the main page (tasks, hiring, expansion, advice, progress)
     },

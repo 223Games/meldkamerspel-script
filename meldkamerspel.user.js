@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.33.2
+// @version      7.34.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -60,6 +60,7 @@
       prefix: 'BRW', // all stations and vehicles start with this
       defaultBuildingType: 17, // 17 = Brandweer, Kazerne (klein), 0 = Kazerne
       startVehicleTypeId: 17, // 17 = TS 6/7 (1 = TS 8/9, 9 = TS 4/5)
+      autoHospital: true, // answer ambulance radio requests ("Spraakaanvraag") with the best hospital
       autoHireDays: 3, // start recruitment after building (0 = off)
       panel: true, // 🚒 VRU panel on the main page (tasks, hiring, expansion, advice, progress)
     },
@@ -6641,9 +6642,54 @@ ${rows
     }
   }
 
+  /**
+   * Best hospital on a vehicle's "Spraakaanvraag" page: free beds, matching department ("Ja") first,
+   * then the shortest distance weighted by the cost percentage. Returns the "Aanrijden" href or null. Pure.
+   */
+  function pickHospitalLink(doc) {
+    const num = (t) => parseFloat(String(t).replace(/\./g, '').replace(',', '.')) || 0;
+    const rows = [...doc.querySelectorAll('table tr')]
+      .map((row) => {
+        const link = row.querySelector('a[href*="/patient/"]');
+        const href = link?.getAttribute('href') || '';
+        if (!link || /\/patient\/-1$/.test(href)) return null;
+        const cells = [...row.querySelectorAll('td.hidden-xs')].map((c) => c.textContent.replace(/\s+/g, ' ').trim());
+        const [km, beds, cost] = cells;
+        const free = parseInt(String(beds).split('/')[0], 10) || 0;
+        return { href, km: num(km), free, cost: num(cost), dept: !!row.querySelector('.label-success') };
+      })
+      .filter((r) => r && r.free > 0);
+    rows.sort((a, b) => Number(b.dept) - Number(a.dept) || a.km * (1 + a.cost / 100) - b.km * (1 + b.cost / 100));
+    return rows[0]?.href || null;
+  }
+
+  let hospitalBusy = false;
+  /** Answers every pending ambulance radio request (status 5) by itself. */
+  async function answerHospitalRequests() {
+    if (hospitalBusy || !CONFIG.vru.autoHospital) return;
+    hospitalBusy = true;
+    try {
+      const vehicles = await fetchJson('/api/vehicles', { fresh: true });
+      for (const v of vehicles.filter((x) => x.fms_real === 5 && x.vehicle_type === 16)) {
+        const html = await fetch(`/vehicles/${v.id}`, { credentials: 'include' }).then((r) => r.text());
+        const href = pickHospitalLink(new DOMParser().parseFromString(html, 'text/html'));
+        if (href) {
+          await fetch(href, { credentials: 'include' });
+          log('hospital chosen for', v.caption, href);
+        }
+      }
+    } catch (e) {
+      log('hospital answer failed', e);
+    } finally {
+      hospitalBusy = false;
+    }
+  }
+
   function startExpansionOps() {
     setTimeout(runExpansionOps, 5000);
     setInterval(runExpansionOps, 5 * 60e3);
+    setTimeout(answerHospitalRequests, 8000);
+    setInterval(answerHospitalRequests, 20e3);
   }
 
   /**

@@ -2,7 +2,7 @@
 const { JSDOM } = require('jsdom');
 const path = require('path');
 const code = require('fs').readFileSync(path.join(__dirname, '..', 'meldkamerspel.user.js'), 'utf8');
-const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans };\n})();');
+const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink };\n})();');
 if (body === code) throw new Error('footer not found');
 const w = new JSDOM('<div id="mission_list"></div>', { url: 'https://www.meldkamerspel.com/', runScripts: 'outside-only' }).window;
 Object.assign(w, { GM_getValue: (k, d) => d, GM_setValue: () => {}, GM_registerMenuCommand: () => {}, GM_xmlhttpRequest: () => {}, unsafeWindow: w });
@@ -68,7 +68,10 @@ const mp = w.__mks.mergePlans(
   [{ kind: 'vehicle', value: 34, cost: 120000 }, { kind: 'station', value: 10, cost: 300000 }],
   [{ kind: 'car', value: 50, cost: 5000, title: 'AWB' }, { kind: 'level', value: 8, cost: 55000, title: 'POL' }],
 );
+const tr = (name, km, beds, cost, dept, id) => `<tr><td>${name}</td><td class="hidden-xs">${km} km</td><td class="hidden-xs">${beds}</td><td class="hidden-xs">${cost} %</td><td class="hidden-xs"><span class="label ${dept ? 'label-success' : 'label-warning'}">${dept ? 'Ja' : 'Nee'}</span></td><td><a href="/vehicles/1/patient/${id}">Aanrijden</a></td></tr>`;
+const hospDoc = new (require('jsdom').JSDOM)(`<table>${tr('Dichtbij zonder afdeling', '10,5', '5 / 10', 0, false, 1)}${tr('Vol', '8', '0 / 10', 0, true, 2)}${tr('Gouda', '43,53', '10 / 10', 10, true, 3)}${tr('AMC', '37,8', '28 / 30', 0, true, 4)}</table><a href="/vehicles/1/patient/-1">Zonder transport</a>`).window.document;
 const checks = {
+  pickHospital: w.__mks.pickHospitalLink(hospDoc) === '/vehicles/1/patient/4',
   mergePlans: mp.map((x) => x.kind).join() === 'exp-car,vehicle,exp-level,station',
   stuckGuide: sg.length === 6 && !sg[0].ok && sg[0].fixes[0].url === '/buildings/3/active' && !sg[2].ok && /14 patiënten wacht/.test(sg[2].detail) && /Tekort: 12/.test(sg[2].detail) && !sg[3].ok && /3× Redvoertuig/.test(sg[4].detail) && !sg[5].ok,
   staffingStatus: ss.length === 2 && ss[0].b.id === 1 && ss[0].short && ss[0].missing === 4 && ss[1].b.id === 2 && !ss[1].short && ss[1].missing === 1,
