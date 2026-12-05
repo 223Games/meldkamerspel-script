@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.31.0
+// @version      7.32.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -2580,6 +2580,7 @@
           })),
           section('🔎 Voertuig zoeken: waar hoort hij thuis?', renderVehicleFinder(fireStations, vehicles)),
           section('📋 Taken', renderTasks(tasks), (c) => ({ act: buttons(c, (t) => t === 'Claim').length })),
+          section('🧯 Meldingen blijven open? Stap voor stap', renderStuckGuide(buildings, vehicles), (c) => ({ act: stuckGuide(buildings, vehicles, readWaiting()).filter((st) => !st.ok).length })),
           section('⚠️ Personeelstekorten', renderStaffing(buildings, vehicles), (c) => ({ act: staffingStatus(buildings, vehicles).filter((r) => r.short).length })),
           section('👥 Werving', renderHiring(fireStations), (c) => ({ act: buttons(c, (t) => /^\d+ dagen werven$/.test(t)).length })),
           section('🧭 Ontwikkelplan: politie, ambulance & brandweer', merged([['🚔🚑 Eerst: politie, ambulance & ME', renderExpansion(fireStations, buildings, balance, vehicles)], ['🚒 Brandweer & personeel', await renderPlan(balance)]]), (c) => ({
@@ -2734,6 +2735,41 @@
         wrap.append(row);
       });
       if (open.length > 15) wrap.append(el(`<small class="text-muted">+ ${open.length - 15} meer op de takenpagina</small>`));
+      return wrap;
+    }
+
+    /* ---- Stuck missions guide ---- */
+    function readWaiting() {
+      const w = { patients: 0, noodhulp: 0, missing: {} };
+      document.querySelectorAll('.missionSideBarEntry').forEach((e) => {
+        if (/benodigen: ambulance/i.test(e.querySelector('[id^=mission_patients_]')?.textContent || '')) w.patients += 1;
+        const text = (e.querySelector('[id^=mission_missing_]')?.textContent || '').replace(/^\s*Missende voertuigen:\s*/i, '');
+        if (/Noodhulpeenhe/i.test(text)) w.noodhulp += 1;
+        text.split(',').forEach((part) => {
+          const m = part.trim().match(/^(\d+)\s+(.+)$/);
+          if (m && !/Noodhulpeenhe/i.test(m[2])) w.missing[m[2].trim()] = (w.missing[m[2].trim()] || 0) + Number(m[1]);
+        });
+      });
+      return w;
+    }
+
+    function renderStuckGuide(buildings, vehicles) {
+      const wrap = el('');
+      const steps = stuckGuide(buildings, vehicles, readWaiting());
+      wrap.append(el('<small class="text-muted">Loop de stappen van boven naar beneden af: de eerste rode stap is meestal de oorzaak.</small>'));
+      steps.forEach((st, i) => {
+        const row = el(`<div style="margin:6px 0;padding:6px;border-left:4px solid ${st.ok ? '#5cb85c' : '#d9534f'};background:rgba(255,255,255,0.04)">
+          <b>Stap ${i + 1}: ${st.ok ? '✅' : '❌'} ${escapeHtml(st.title)}</b><br><small>${escapeHtml(st.detail)}</small></div>`);
+        (st.fixes || []).slice(0, 4).forEach((f) => {
+          const isToggle = /\/active$/.test(f.url);
+          const b = isToggle
+            ? actionButton(f.label, async () => (await fetch(f.url, { credentials: 'include' })).ok)
+            : el(`<a class="btn btn-xs btn-default" target="_blank" href="${f.url}">${escapeHtml(f.label)}</a>`);
+          b.style.cssText = 'margin:4px 4px 0 0';
+          row.append(b);
+        });
+        wrap.append(row);
+      });
       return wrap;
     }
 
@@ -6654,6 +6690,67 @@ ${rows
         const hiring = b.hiring_phase ? `werving loopt (${b.hiring_phase}d), personeel komt geleidelijk` : '⚠️ werving staat uit, zet werven aan';
         return `👥 ${escapeHtml(b.caption.trim())}: ${b.personal_count || 0} personeel voor ${cars} voertuigen — ${hiring}.`;
       });
+  }
+
+  /**
+   * Step-by-step diagnosis for "missions stay open". Pure.
+   * `waiting` = { patients: missions still needing an ambulance, noodhulp: missions missing a police unit, missing: { 'Tankautospuit': n } }.
+   * Returns ordered steps { id, ok, title, detail, fixes? } where fixes = [{ label, url }] (GET links on the game).
+   */
+  function stuckGuide(buildings, vehicles, waiting = {}) {
+    const steps = [];
+    const posts = buildings.filter((b) => [0, 17, 3, 13, 5, 18, 11].includes(b.building_type));
+    const off = posts.filter((b) => b.enabled === false);
+    steps.push({
+      id: 'enabled',
+      ok: !off.length,
+      title: 'Staan alle posten aan?',
+      detail: off.length ? `${off.map((b) => b.caption.trim()).join(', ')} staat UIT ("Niet beschikbaar"): voertuigen daar worden niet gealarmeerd en hun personeel telt niet mee.` : 'Alle posten staan aan.',
+      fixes: off.map((b) => ({ label: `${b.caption.trim()} inschakelen`, url: `/buildings/${b.id}/active` })),
+    });
+    const short = staffingStatus(buildings, vehicles).filter((r) => r.short);
+    steps.push({
+      id: 'staff',
+      ok: !short.length,
+      title: 'Heeft elke post personeel voor zijn voertuigen?',
+      detail: short.length ? `${short.map((r) => `${r.b.caption.trim()} (${r.have}/${r.cars})`).join(', ')}: zie ⚠️ Personeelstekorten voor werven.` : 'Genoeg personeel voor alle voertuigen.',
+    });
+    const amb = vehicles.filter((v) => buildings.some((b) => b.id === v.building_id && ['ambulance'].includes(EXPANSION_TYPES[b.building_type])));
+    const free = amb.filter((v) => v.fms_real === 2 || v.fms_real === 1).length;
+    const patients = waiting.patients || 0;
+    const ambBuildings = buildings.filter((b) => EXPANSION_TYPES[b.building_type] === 'ambulance');
+    const ups = expansionUpgradeSteps(buildings, vehicles).filter((u) => EXPANSION_TYPES[u.b.building_type] === 'ambulance');
+    steps.push({
+      id: 'ambulances',
+      ok: patients === 0 || amb.length >= patients,
+      title: 'Zijn er genoeg ambulances voor de wachtende patiënten?',
+      detail: `${patients} patiënt${patients === 1 ? '' : 'en'} wacht op een ambulance; je hebt ${amb.length} ambulance${amb.length === 1 ? '' : 's'} (${free} vrij) op ${ambBuildings.length} post${ambBuildings.length === 1 ? '' : 'en'}.${
+        patients > amb.length ? ` Tekort: ${patients - amb.length}. Elke ambulance kost ${formatCredits(EXPANSION_CAR_PRICE)}; ${ups.length ? `een vol gebouw uitbouwen kan vanaf ${formatCredits(Math.min(...ups.map((u) => u.cost)))}` : 'bouw een extra ambulancepost'}.` : ''
+      }`,
+      fixes: [...ups.map((u) => ({ label: `${u.b.caption.trim()} uitbouwen`, url: `/buildings/${u.b.id}/expand` })), ...ambBuildings.filter((b) => !ups.some((u) => u.b.id === b.id)).map((b) => ({ label: `Ambulance kopen bij ${b.caption.trim()}`, url: `/buildings/${b.id}/vehicles/new` }))],
+    });
+    const pol = vehicles.filter((v) => buildings.some((b) => b.id === v.building_id && EXPANSION_TYPES[b.building_type] === 'police')).length;
+    steps.push({
+      id: 'police',
+      ok: !(waiting.noodhulp > 0),
+      title: 'Zijn er genoeg politie-eenheden?',
+      detail: waiting.noodhulp > 0 ? `${waiting.noodhulp} melding${waiting.noodhulp === 1 ? '' : 'en'} mist een Noodhulpeenheid; je hebt ${pol} politieauto's. Meer auto's of bureaus loont (zie 🧭 Ontwikkelplan).` : `Geen meldingen die op politie wachten (${pol} auto's).`,
+    });
+    const missing = Object.entries(waiting.missing || {}).sort((x, y) => y[1] - x[1]);
+    steps.push({
+      id: 'fire',
+      ok: !missing.length,
+      title: 'Welke brandweervoertuigen ontbreken het vaakst?',
+      detail: missing.length ? missing.slice(0, 6).map(([n, c]) => `${c}× ${n}`).join(', ') + '. Dit zijn de voertuigen die je het eerst moet bijkopen of terughalen.' : 'Geen ontbrekende brandweervoertuigen.',
+    });
+    const hospitals = buildings.filter((b) => b.building_type === 4).length;
+    steps.push({
+      id: 'hospital',
+      ok: hospitals >= 2,
+      title: 'Zijn er genoeg ziekenhuizen voor het vervoer?',
+      detail: `${hospitals} ziekenhuis${hospitals === 1 ? '' : 'zen'}. Patiënten moeten ergens heen; met één ziekenhuis blijven ambulances lang bezet. Overweeg er meer te bouwen of een ziekenhuis in een andere hoek.`,
+    });
+    return steps;
   }
 
   /**

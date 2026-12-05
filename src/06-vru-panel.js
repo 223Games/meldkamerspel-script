@@ -215,6 +215,7 @@
           })),
           section('🔎 Voertuig zoeken: waar hoort hij thuis?', renderVehicleFinder(fireStations, vehicles)),
           section('📋 Taken', renderTasks(tasks), (c) => ({ act: buttons(c, (t) => t === 'Claim').length })),
+          section('🧯 Meldingen blijven open? Stap voor stap', renderStuckGuide(buildings, vehicles), (c) => ({ act: stuckGuide(buildings, vehicles, readWaiting()).filter((st) => !st.ok).length })),
           section('⚠️ Personeelstekorten', renderStaffing(buildings, vehicles), (c) => ({ act: staffingStatus(buildings, vehicles).filter((r) => r.short).length })),
           section('👥 Werving', renderHiring(fireStations), (c) => ({ act: buttons(c, (t) => /^\d+ dagen werven$/.test(t)).length })),
           section('🧭 Ontwikkelplan: politie, ambulance & brandweer', merged([['🚔🚑 Eerst: politie, ambulance & ME', renderExpansion(fireStations, buildings, balance, vehicles)], ['🚒 Brandweer & personeel', await renderPlan(balance)]]), (c) => ({
@@ -369,6 +370,41 @@
         wrap.append(row);
       });
       if (open.length > 15) wrap.append(el(`<small class="text-muted">+ ${open.length - 15} meer op de takenpagina</small>`));
+      return wrap;
+    }
+
+    /* ---- Stuck missions guide ---- */
+    function readWaiting() {
+      const w = { patients: 0, noodhulp: 0, missing: {} };
+      document.querySelectorAll('.missionSideBarEntry').forEach((e) => {
+        if (/benodigen: ambulance/i.test(e.querySelector('[id^=mission_patients_]')?.textContent || '')) w.patients += 1;
+        const text = (e.querySelector('[id^=mission_missing_]')?.textContent || '').replace(/^\s*Missende voertuigen:\s*/i, '');
+        if (/Noodhulpeenhe/i.test(text)) w.noodhulp += 1;
+        text.split(',').forEach((part) => {
+          const m = part.trim().match(/^(\d+)\s+(.+)$/);
+          if (m && !/Noodhulpeenhe/i.test(m[2])) w.missing[m[2].trim()] = (w.missing[m[2].trim()] || 0) + Number(m[1]);
+        });
+      });
+      return w;
+    }
+
+    function renderStuckGuide(buildings, vehicles) {
+      const wrap = el('');
+      const steps = stuckGuide(buildings, vehicles, readWaiting());
+      wrap.append(el('<small class="text-muted">Loop de stappen van boven naar beneden af: de eerste rode stap is meestal de oorzaak.</small>'));
+      steps.forEach((st, i) => {
+        const row = el(`<div style="margin:6px 0;padding:6px;border-left:4px solid ${st.ok ? '#5cb85c' : '#d9534f'};background:rgba(255,255,255,0.04)">
+          <b>Stap ${i + 1}: ${st.ok ? '✅' : '❌'} ${escapeHtml(st.title)}</b><br><small>${escapeHtml(st.detail)}</small></div>`);
+        (st.fixes || []).slice(0, 4).forEach((f) => {
+          const isToggle = /\/active$/.test(f.url);
+          const b = isToggle
+            ? actionButton(f.label, async () => (await fetch(f.url, { credentials: 'include' })).ok)
+            : el(`<a class="btn btn-xs btn-default" target="_blank" href="${f.url}">${escapeHtml(f.label)}</a>`);
+          b.style.cssText = 'margin:4px 4px 0 0';
+          row.append(b);
+        });
+        wrap.append(row);
+      });
       return wrap;
     }
 
