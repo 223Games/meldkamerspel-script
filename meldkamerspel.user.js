@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.33.1
+// @version      7.33.2
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -6792,12 +6792,13 @@ ${rows
       title: 'Welke brandweervoertuigen ontbreken het vaakst?',
       detail: missing.length ? missing.slice(0, 6).map(([n, c]) => `${c}× ${n}`).join(', ') + '. Dit zijn de voertuigen die je het eerst moet bijkopen of terughalen.' : 'Geen ontbrekende brandweervoertuigen.',
     });
-    const hospitals = buildings.filter((b) => b.building_type === 4).length;
+    const hospitals = buildings.filter((b) => b.building_type === 2).length;
     steps.push({
       id: 'hospital',
       ok: hospitals >= 2,
       title: 'Zijn er genoeg ziekenhuizen voor het vervoer?',
-      detail: `${hospitals} ziekenhuis${hospitals === 1 ? '' : 'zen'}. Patiënten moeten ergens heen; met één ziekenhuis blijven ambulances lang bezet. Overweeg er meer te bouwen of een ziekenhuis in een andere hoek.`,
+      detail: hospitals ? `${hospitals} eigen ziekenhuis${hospitals === 1 ? '' : 'zen'}. Meer ziekenhuizen dichtbij houden ambulances korter bezet.` : 'Je hebt geen eigen ziekenhuis: elke patiënt gaat naar een teamziekenhuis, nu zo ver als 40+ km. Ambulances zijn daardoor lang bezet. Een eigen ziekenhuis in de buurt van Utrecht is de grootste winst voor je ambulances.',
+      fixes: hospitals ? [] : [{ label: 'Ziekenhuis bouwen', url: '/buildings/new' }],
     });
     return steps;
   }

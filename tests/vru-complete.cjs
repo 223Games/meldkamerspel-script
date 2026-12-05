@@ -60,7 +60,7 @@ const ss = w.__mks.staffingStatus(
   [{ building_id: 1 }, { building_id: 1 }, { building_id: 1 }, { building_id: 2 }, { building_id: 2 }, { building_id: 3 }, { building_id: 3 }],
 );
 const sg = w.__mks.stuckGuide(
-  [{ id: 3, caption: 'AWB 09-111 X', building_type: 3, personal_count: 4, enabled: false, level: 1 }, { id: 9, caption: 'Zkh', building_type: 4 }],
+  [{ id: 3, caption: 'AWB 09-111 X', building_type: 3, personal_count: 4, enabled: false, level: 1 }, { id: 9, caption: 'Zkh', building_type: 2 }],
   [{ building_id: 3, fms_real: 2 }, { building_id: 3, fms_real: 2 }],
   { patients: 14, noodhulp: 2, missing: { Redvoertuig: 3 } },
 );
