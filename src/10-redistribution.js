@@ -45,7 +45,7 @@
   }
 
   function planRedistribution(data) {
-    const { stationRows, typeInfo, vehicles } = data;
+    const { stationRows, typeInfo } = data;
     const crewOf = (typeId) => typeInfo[typeId]?.maxCrew || 3;
 
     // Simulation state per station: free slots, crew, filled official slots

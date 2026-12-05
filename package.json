@@ -4,7 +4,8 @@
   "description": "Tampermonkey userscript for meldkamerspel.com",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node build.mjs && node --check meldkamerspel.user.js && node tests/boot.cjs && node tests/extras.cjs && node tests/live-fixes.cjs && node tests/plan-progression.cjs && node tests/sync.cjs && node tests/crew.cjs && node tests/training.cjs && node tests/events.cjs && node tests/vru-complete.cjs"
+    "test": "node build.mjs && node --check meldkamerspel.user.js && node tests/boot.cjs && node tests/extras.cjs && node tests/live-fixes.cjs && node tests/plan-progression.cjs && node tests/sync.cjs && node tests/crew.cjs && node tests/training.cjs && node tests/events.cjs && node tests/vru-complete.cjs",
+    "lint": "npx --yes eslint@8 --no-eslintrc --env browser,es2022 --parser-options=ecmaVersion:2022 --rule '{\"no-undef\":\"error\",\"no-unused-vars\":\"warn\"}' --global unsafeWindow,GM_getValue,GM_setValue,GM_registerMenuCommand,GM_xmlhttpRequest meldkamerspel.user.js"
   },
   "devDependencies": {
     "jsdom": "^24.0.0"

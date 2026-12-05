@@ -210,7 +210,6 @@
     if (!data.idleTrained?.length) return wrap;
     wrap.innerHTML = '<div style="margin-top:8px"><b>🎓 Opgeleid personeel zonder auto op de post</b></div>';
     data.idleTrained.forEach(({ education, types, owned, posts }) => {
-      const idleAt = (st) => posts.find((x) => x.station.id === st.id)?.idle || 0;
       const eduKey = data.keyOf ? data.keyOf(education) : null;
       const trainedAt = (st) => (eduKey ? data.people.filter((p) => p.buildingId === st.id && p.keys.includes(eduKey)).length : 0);
       // Real VRU place per vehicle type; "open" = no such car there yet

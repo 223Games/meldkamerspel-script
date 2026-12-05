@@ -215,8 +215,8 @@
           })),
           section('🔎 Voertuig zoeken: waar hoort hij thuis?', renderVehicleFinder(fireStations, vehicles)),
           section('📋 Taken', renderTasks(tasks), (c) => ({ act: buttons(c, (t) => t === 'Claim').length })),
-          section('🧯 Meldingen blijven open? Stap voor stap', renderStuckGuide(buildings, vehicles), (c) => ({ act: stuckGuide(buildings, vehicles, readWaiting()).filter((st) => !st.ok).length })),
-          section('⚠️ Personeelstekorten', renderStaffing(buildings, vehicles), (c) => ({ act: staffingStatus(buildings, vehicles).filter((r) => r.short).length })),
+          section('🧯 Meldingen blijven open? Stap voor stap', renderStuckGuide(buildings, vehicles), () => ({ act: stuckGuide(buildings, vehicles, readWaiting()).filter((st) => !st.ok).length })),
+          section('⚠️ Personeelstekorten', renderStaffing(buildings, vehicles), () => ({ act: staffingStatus(buildings, vehicles).filter((r) => r.short).length })),
           section('👥 Werving', renderHiring(fireStations), (c) => ({ act: buttons(c, (t) => /^\d+ dagen werven$/.test(t)).length })),
           section('🧭 Ontwikkelplan: politie, ambulance & brandweer', merged([['🏁 Eén stappenplan: ambulance, politie & brandweer (meeste opbrengst per credit eerst)', await renderPlan(balance, expansionSteps(expansionStatus(fireStations, buildings), buildings, vehicles, balance, readWaiting()))], ['Details politie, ambulance & ME (kosten, volgorde per soort)', renderExpansion(fireStations, buildings, balance, vehicles, readWaiting())]]), (c) => ({
             act: c.querySelectorAll('[data-mks-step="now"]').length,
@@ -526,7 +526,7 @@
         // Group per vehicle kind: "DB-RI: 09-06, 09-37 (post nog niet gebouwd: 09-58)"
         const byKind = new Map();
         openExtras.forEach((i) => (byKind.get(i.x.id) || byKind.set(i.x.id, []).get(i.x.id)).push(i));
-        byKind.forEach((items, id) => {
+        byKind.forEach((items) => {
           const x = items[0].x;
           const where = items.map((i) => `${i.where}${i.missing > 1 ? ` (${i.missing}×)` : ''}`).join(', ');
           list.append(

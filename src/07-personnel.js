@@ -393,7 +393,6 @@
           setTimeout(refresh, 900);
         },
       });
-    const row = makeRow;
 
     return async () => {
       const data = await analysePersonnel();
