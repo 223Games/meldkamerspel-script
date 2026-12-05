@@ -386,18 +386,23 @@
           enabledBuildings: new Set(buildings.filter((b) => b.enabled !== false).map((b) => b.id)),
           types,
           credits,
+          patientMissions: new Set(
+            [...mainDocument().querySelectorAll('.missionSideBarEntry')]
+              .filter((e) => (e.querySelector('[id^=mission_patients_]')?.textContent || '').trim())
+              .map((e) => e.getAttribute('mission_id')),
+          ),
         });
       } catch (e) {
         return el(`<em>Kon de meldingen niet beoordelen: ${escapeHtml(e.message)}</em>`);
       }
       if (!suggestions.length)
         return el('<em>Geen meldingen die elkaar blokkeren. ✅ (Een voertuig wordt pas teruggestuurd als de melding waar het naartoe rijdt toch niet af kan.)</em>');
-      wrap.append(el('<small class="text-muted">Deze voertuigen rijden nog naar een melding die toch vastloopt op iets anders. Terugsturen kost die melding niets; een andere melding kan er dan wel mee af. Er gebeurt niets zonder jouw klik.</small>'));
+      wrap.append(el('<small class="text-muted">Deze voertuigen rijden naar of staan bij een melding die toch vastloopt op iets anders. Ambulances bij een patiënt en politie met arrestanten worden nooit teruggestuurd. Terugsturen kost die melding niets; een andere melding kan er dan wel mee af. Er gebeurt niets zonder jouw klik.</small>'));
       suggestions.forEach((s) => {
         const names = s.vehicles.map((v) => escapeHtml(v.caption)).join(', ');
         const row = el(`<div data-mks-recall style="margin:6px 0;padding:6px;border-left:4px solid #f0ad4e;background:rgba(255,255,255,0.04)">
           <b>${escapeHtml(s.target.caption)}</b> kan compleet als je ${s.vehicles.length === 1 ? 'dit voertuig' : 'deze voertuigen'} terugstuurt:<br>
-          <small>${names} rijdt naar ${s.vehicles.map((v) => `<i>${escapeHtml(v.fromCaption)}</i> (mist daar nog ${v.fromStuckOn.map((k) => escapeHtml(DISPATCH_CATEGORIES[k]?.label || k)).join(', ')})`).join('; ')}</small></div>`);
+          <small>${names} ${s.vehicles.map((v) => `${v.atScene ? 'staat bij' : 'rijdt naar'} <i>${escapeHtml(v.fromCaption)}</i> (mist daar nog ${v.fromStuckOn.map((k) => escapeHtml(DISPATCH_CATEGORIES[k]?.label || k)).join(', ')})`).join('; ')}</small></div>`);
         const send = actionButton('Stuur terug naar post', async () => {
           let ok = 0;
           for (const v of s.vehicles) if (await recallVehicle(v.fromId, v.id).catch(() => false)) ok += 1;

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.39.0
+// @version      7.40.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -2916,18 +2916,23 @@
           enabledBuildings: new Set(buildings.filter((b) => b.enabled !== false).map((b) => b.id)),
           types,
           credits,
+          patientMissions: new Set(
+            [...mainDocument().querySelectorAll('.missionSideBarEntry')]
+              .filter((e) => (e.querySelector('[id^=mission_patients_]')?.textContent || '').trim())
+              .map((e) => e.getAttribute('mission_id')),
+          ),
         });
       } catch (e) {
         return el(`<em>Kon de meldingen niet beoordelen: ${escapeHtml(e.message)}</em>`);
       }
       if (!suggestions.length)
         return el('<em>Geen meldingen die elkaar blokkeren. ✅ (Een voertuig wordt pas teruggestuurd als de melding waar het naartoe rijdt toch niet af kan.)</em>');
-      wrap.append(el('<small class="text-muted">Deze voertuigen rijden nog naar een melding die toch vastloopt op iets anders. Terugsturen kost die melding niets; een andere melding kan er dan wel mee af. Er gebeurt niets zonder jouw klik.</small>'));
+      wrap.append(el('<small class="text-muted">Deze voertuigen rijden naar of staan bij een melding die toch vastloopt op iets anders. Ambulances bij een patiënt en politie met arrestanten worden nooit teruggestuurd. Terugsturen kost die melding niets; een andere melding kan er dan wel mee af. Er gebeurt niets zonder jouw klik.</small>'));
       suggestions.forEach((s) => {
         const names = s.vehicles.map((v) => escapeHtml(v.caption)).join(', ');
         const row = el(`<div data-mks-recall style="margin:6px 0;padding:6px;border-left:4px solid #f0ad4e;background:rgba(255,255,255,0.04)">
           <b>${escapeHtml(s.target.caption)}</b> kan compleet als je ${s.vehicles.length === 1 ? 'dit voertuig' : 'deze voertuigen'} terugstuurt:<br>
-          <small>${names} rijdt naar ${s.vehicles.map((v) => `<i>${escapeHtml(v.fromCaption)}</i> (mist daar nog ${v.fromStuckOn.map((k) => escapeHtml(DISPATCH_CATEGORIES[k]?.label || k)).join(', ')})`).join('; ')}</small></div>`);
+          <small>${names} ${s.vehicles.map((v) => `${v.atScene ? 'staat bij' : 'rijdt naar'} <i>${escapeHtml(v.fromCaption)}</i> (mist daar nog ${v.fromStuckOn.map((k) => escapeHtml(DISPATCH_CATEGORIES[k]?.label || k)).join(', ')})`).join('; ')}</small></div>`);
         const send = actionButton('Stuur terug naar post', async () => {
           let ok = 0;
           for (const v of s.vehicles) if (await recallVehicle(v.fromId, v.id).catch(() => false)) ok += 1;
@@ -7296,11 +7301,13 @@ ${rows
 
   /**
    * Suggestions "recall these driving vehicles from mission A so mission B can be completed".
-   * Only vehicles still DRIVING (status 3) are suggested, and only from a mission that is stuck on something else
-   * that nobody can supply right now, so recalling costs that mission nothing. Pure.
-   * `missions`: readMissionList() rows; `vehicles`: /api/vehicles; `enabledBuildings`: Set of ids of switched-on posts.
+   * Vehicles DRIVING (status 3) or standing ON SCENE (status 4) qualify, and only from a mission that is stuck on
+   * something else that nobody can supply right now, so recalling costs that mission nothing. Never suggested:
+   * ambulances on scene (patient must go to a hospital first), anything on a mission with patients waiting, and
+   * vehicles that are transporting (5/7). Police with prisoners are refused when executing (see recallVehicle). Pure.
+   * `patientMissions`: Set of mission ids that still have patients. `missions`: readMissionList() rows; `vehicles`: /api/vehicles; `enabledBuildings`: Set of ids of switched-on posts.
    */
-  function planRecalls({ missions, vehicles, enabledBuildings, types, credits = {} }) {
+  function planRecalls({ missions, vehicles, enabledBuildings, types, credits = {}, patientMissions = new Set() }) {
     const usable = (v) => !enabledBuildings || enabledBuildings.has(v.building_id);
     const free = {};
     vehicles.filter((v) => FREE_FMS.has(v.fms_real) && usable(v)).forEach((v) => vehicleCategories(v).forEach((k) => (free[k] = (free[k] || 0) + 1)));
@@ -7339,26 +7346,33 @@ ${rows
         if (cats.length !== 1) return;
         const [cat] = cats;
         const candidates = vehicles
-          .filter((v) => v.fms_real === FMS.DRIVING && v.target_id && String(v.target_id) !== target.id && !used.has(v.id) && vehicleCategories(v).includes(cat))
+          .filter((v) => (v.fms_real === FMS.DRIVING || v.fms_real === FMS.AT_MISSION) && v.target_id && String(v.target_id) !== target.id && !used.has(v.id) && vehicleCategories(v).includes(cat))
+          // patients first: no ambulance leaves a scene, and nothing leaves a mission that still has patients
+          .filter((v) => v.fms_real === FMS.DRIVING || (!vehicleCategories(v).includes('ambulances') && !patientMissions.has(String(v.target_id))))
           .map((v) => ({ v, from: missions.find((m) => m.id === String(v.target_id)) }))
           // the source mission must itself be stuck on a different category (so it cannot finish anyway)
           .filter(({ from }) => from && stuck(from) && Object.keys(shorts[from.id]).some((k) => k !== cat))
-          .sort((a, b) => (credits[a.from.typeId] || 0) - (credits[b.from.typeId] || 0));
+          // driving vehicles first (no work lost), then the least valuable source mission
+          .sort((a, b) => (a.v.fms_real === FMS.DRIVING ? 0 : 1) - (b.v.fms_real === FMS.DRIVING ? 0 : 1) || (credits[a.from.typeId] || 0) - (credits[b.from.typeId] || 0));
         if (candidates.length < gaps[cat]) return;
         const picked = candidates.slice(0, gaps[cat]);
         picked.forEach(({ v }) => used.add(v.id));
         suggestions.push({
           target,
-          vehicles: picked.map(({ v, from }) => ({ id: v.id, caption: v.caption, fromId: from.id, fromCaption: from.caption, fromStuckOn: Object.keys(shorts[from.id]).filter((k) => k !== cat) })),
+          vehicles: picked.map(({ v, from }) => ({ id: v.id, caption: v.caption, atScene: v.fms_real === FMS.AT_MISSION, fromId: from.id, fromCaption: from.caption, fromStuckOn: Object.keys(shorts[from.id]).filter((k) => k !== cat) })),
           category: cat,
         });
       });
     return suggestions;
   }
 
-  /** Presses "Retour post" for a driving vehicle via the mission page it drives to. Returns true when sent. */
+  /**
+   * Presses "Retour post" for a vehicle via the mission page it drives to / stands at. Returns true when sent.
+   * Refuses (false) when the vehicle has prisoners on board: those must be transported to a cell first.
+   */
   async function recallVehicle(missionId, vehicleId) {
     const doc = await fetchDoc(`/missions/${missionId}`);
+    if (doc.querySelector(`#vehicle_prisoner_select_${vehicleId}`)) return false;
     const link = [...doc.querySelectorAll(`a[href*="/vehicles/${vehicleId}/backalarm"]`)].find(
       (a) => /retour\s*post/i.test(a.textContent) && !/next_mission=/.test(a.getAttribute('href')),
     );

@@ -87,7 +87,24 @@ const rcNone = w.__mks.planRecalls({
   missions: [{ id: '1', caption: 'Brand A', typeId: '10', state: 'red', missing: { missing: { mobile_command_vehicles: 1 }, unknown: [] } }],
   vehicles: [{ id: 501, caption: 'HOvD 1', vehicle_type: 19, fms_real: 3, target_id: 1, building_id: 1 }], enabledBuildings: new Set([1]), types: {},
 });
+// On scene: ambulance never recalled; vehicle on a patient mission never recalled; plain scene unit is
+const base = {
+  missions: [
+    { id: '1', caption: 'Brand A', typeId: '10', state: 'red', missing: { missing: { platform_trucks: 1 }, unknown: [] } },
+    { id: '2', caption: 'Brand B', typeId: '11', state: 'red', missing: { missing: { mobile_command_vehicles: 1 }, unknown: [] } },
+  ],
+  enabledBuildings: new Set([1]), types: {},
+};
+const sceneHovd = { id: 601, caption: 'HOvD 2', vehicle_type: 19, fms_real: 4, target_id: 1, building_id: 1 };
+const rcScene = w.__mks.planRecalls({ ...base, vehicles: [sceneHovd] });
+const rcPatients = w.__mks.planRecalls({ ...base, vehicles: [sceneHovd], patientMissions: new Set(['1']) });
+const rcAmb = w.__mks.planRecalls({
+  ...base,
+  missions: [base.missions[0], { id: '2', caption: 'Ongeval', typeId: '11', state: 'red', missing: { missing: { ambulances: 1 }, unknown: [] } }],
+  vehicles: [{ id: 602, caption: 'AWB 1', vehicle_type: 16, fms_real: 4, target_id: 1, building_id: 1 }],
+});
 const checks = {
+  recallScene: rcScene.length === 1 && rcScene[0].vehicles[0].atScene === true && rcPatients.length === 0 && rcAmb.length === 0,
   recallStuck: rc.length === 1 && rc[0].target.id === '2' && rc[0].vehicles[0].id === 501 && rc[0].vehicles[0].fromStuckOn.join() === 'platform_trucks' && rcNone.length === 0,
   planStepView: /POL 42/.test(v1.title) && v1.buttons.length === 1 && v1.buttons[0].textContent === 'Uitbouwen' && /09-48/.test(v2.title) && v2.buttons.length === 1,
   hospitalStep: !!hs && hs.cost === 200000 && hs.typeId === 2 && hs.value === 52 && !hsNone,

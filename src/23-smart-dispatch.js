@@ -39,11 +39,13 @@
 
   /**
    * Suggestions "recall these driving vehicles from mission A so mission B can be completed".
-   * Only vehicles still DRIVING (status 3) are suggested, and only from a mission that is stuck on something else
-   * that nobody can supply right now, so recalling costs that mission nothing. Pure.
-   * `missions`: readMissionList() rows; `vehicles`: /api/vehicles; `enabledBuildings`: Set of ids of switched-on posts.
+   * Vehicles DRIVING (status 3) or standing ON SCENE (status 4) qualify, and only from a mission that is stuck on
+   * something else that nobody can supply right now, so recalling costs that mission nothing. Never suggested:
+   * ambulances on scene (patient must go to a hospital first), anything on a mission with patients waiting, and
+   * vehicles that are transporting (5/7). Police with prisoners are refused when executing (see recallVehicle). Pure.
+   * `patientMissions`: Set of mission ids that still have patients. `missions`: readMissionList() rows; `vehicles`: /api/vehicles; `enabledBuildings`: Set of ids of switched-on posts.
    */
-  function planRecalls({ missions, vehicles, enabledBuildings, types, credits = {} }) {
+  function planRecalls({ missions, vehicles, enabledBuildings, types, credits = {}, patientMissions = new Set() }) {
     const usable = (v) => !enabledBuildings || enabledBuildings.has(v.building_id);
     const free = {};
     vehicles.filter((v) => FREE_FMS.has(v.fms_real) && usable(v)).forEach((v) => vehicleCategories(v).forEach((k) => (free[k] = (free[k] || 0) + 1)));
@@ -82,26 +84,33 @@
         if (cats.length !== 1) return;
         const [cat] = cats;
         const candidates = vehicles
-          .filter((v) => v.fms_real === FMS.DRIVING && v.target_id && String(v.target_id) !== target.id && !used.has(v.id) && vehicleCategories(v).includes(cat))
+          .filter((v) => (v.fms_real === FMS.DRIVING || v.fms_real === FMS.AT_MISSION) && v.target_id && String(v.target_id) !== target.id && !used.has(v.id) && vehicleCategories(v).includes(cat))
+          // patients first: no ambulance leaves a scene, and nothing leaves a mission that still has patients
+          .filter((v) => v.fms_real === FMS.DRIVING || (!vehicleCategories(v).includes('ambulances') && !patientMissions.has(String(v.target_id))))
           .map((v) => ({ v, from: missions.find((m) => m.id === String(v.target_id)) }))
           // the source mission must itself be stuck on a different category (so it cannot finish anyway)
           .filter(({ from }) => from && stuck(from) && Object.keys(shorts[from.id]).some((k) => k !== cat))
-          .sort((a, b) => (credits[a.from.typeId] || 0) - (credits[b.from.typeId] || 0));
+          // driving vehicles first (no work lost), then the least valuable source mission
+          .sort((a, b) => (a.v.fms_real === FMS.DRIVING ? 0 : 1) - (b.v.fms_real === FMS.DRIVING ? 0 : 1) || (credits[a.from.typeId] || 0) - (credits[b.from.typeId] || 0));
         if (candidates.length < gaps[cat]) return;
         const picked = candidates.slice(0, gaps[cat]);
         picked.forEach(({ v }) => used.add(v.id));
         suggestions.push({
           target,
-          vehicles: picked.map(({ v, from }) => ({ id: v.id, caption: v.caption, fromId: from.id, fromCaption: from.caption, fromStuckOn: Object.keys(shorts[from.id]).filter((k) => k !== cat) })),
+          vehicles: picked.map(({ v, from }) => ({ id: v.id, caption: v.caption, atScene: v.fms_real === FMS.AT_MISSION, fromId: from.id, fromCaption: from.caption, fromStuckOn: Object.keys(shorts[from.id]).filter((k) => k !== cat) })),
           category: cat,
         });
       });
     return suggestions;
   }
 
-  /** Presses "Retour post" for a driving vehicle via the mission page it drives to. Returns true when sent. */
+  /**
+   * Presses "Retour post" for a vehicle via the mission page it drives to / stands at. Returns true when sent.
+   * Refuses (false) when the vehicle has prisoners on board: those must be transported to a cell first.
+   */
   async function recallVehicle(missionId, vehicleId) {
     const doc = await fetchDoc(`/missions/${missionId}`);
+    if (doc.querySelector(`#vehicle_prisoner_select_${vehicleId}`)) return false;
     const link = [...doc.querySelectorAll(`a[href*="/vehicles/${vehicleId}/backalarm"]`)].find(
       (a) => /retour\s*post/i.test(a.textContent) && !/next_mission=/.test(a.getAttribute('href')),
     );
