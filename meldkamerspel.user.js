@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.34.0
+// @version      7.35.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -6360,6 +6360,20 @@ ${rows
       }
     };
     select.addEventListener('change', () => apply(select.value === '' ? -1 : Number(select.value)));
+    const preHospital = storage.get('preselect_expansion');
+    if (preHospital && preHospital.typeId === 2 && !typeSelect.value) {
+      // Hospitals are not a VRU-corps building: just pick the type, name and a pin hint
+      storage.set('preselect_expansion', null);
+      typeSelect.value = '2';
+      typeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+      if (!nameInput.value) nameInput.value = HOSPITAL_SPOT.name;
+      nameInput.dispatchEvent(new Event('change', { bubbles: true }));
+      const note = document.createElement('div');
+      note.className = 'form-group';
+      note.style.cssText = 'background:#fff3cd;padding:6px 8px;border-radius:4px;color:#5c4400';
+      note.innerHTML = `🏥 <b>${escapeHtml(HOSPITAL_SPOT.name)}</b>: zet de pin op ${escapeHtml(HOSPITAL_SPOT.addr)}. Een eigen ziekenhuis bij Utrecht scheelt je ambulances elke rit tientallen kilometers.`;
+      nameInput.closest('.form-group, div')?.before(note);
+    }
     typeSelect.addEventListener('change', refresh);
     const pre = storage.get('preselect_expansion');
     if (pre && !typeSelect.value) {
@@ -6370,6 +6384,8 @@ ${rows
     return box;
   }
 
+  const HOSPITAL_PRICE = 200000; // build menu, Dec 2026
+  const HOSPITAL_SPOT = { name: 'UMC Utrecht', addr: 'Heidelberglaan 100, Utrecht' };
   const EXPANSION_CAR_PRICE = 5000; // DA Noodhulp / Ambulance (read from the shop, Dec 2026)
 
   /**
@@ -6408,6 +6424,16 @@ ${rows
           steps.push({ tier: s.key === 'me' ? 4 : 3, kind: 'build', value: valueOf(s.key, 'build'), key: s.key, cost: s.price + EXPANSION_CAR_PRICE, icon: s.key === 'ambulance' ? '🚑' : '🚔', title: expansionBuildingName(s.key, sp), action: `bouwen (${formatCredits(s.price)}) + eerste auto`, why: `${sp.addr.replace(/\s*\(.*\)/, '')} · ${sp.calls || ''}`, typeId: s.typeId, spot: sp });
         }),
       );
+    // No own hospital: every patient drives to a team hospital 35-50 km away, so ambulances stay busy for over an hour
+    if (!buildings.some((b) => b.building_type === 2)) {
+      const spot = HOSPITAL_SPOT;
+      steps.push({
+        tier: 3, kind: 'build', key: 'hospital', value: 10 + Math.min(50, (waiting.patients || 0) * 3), cost: HOSPITAL_PRICE, icon: '🏥',
+        title: `Ziekenhuis ${spot.name}`, action: `bouwen (${formatCredits(HOSPITAL_PRICE)})`,
+        why: 'geen eigen ziekenhuis: patiënten rijden nu 35-50 km naar het AMC; dit maakt elke ambulance veel sneller weer vrij',
+        typeId: 2, spot,
+      });
+    }
     const order = (a, b) => a.tier - b.tier || (a.key === b.key ? 0 : a.key === 'police' ? -1 : 1) || a.cost - b.cost;
     steps.sort(order);
     let sum = 0;

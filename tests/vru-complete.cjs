@@ -70,7 +70,10 @@ const mp = w.__mks.mergePlans(
 );
 const tr = (name, km, beds, cost, dept, id) => `<tr><td>${name}</td><td class="hidden-xs">${km} km</td><td class="hidden-xs">${beds}</td><td class="hidden-xs">${cost} %</td><td class="hidden-xs"><span class="label ${dept ? 'label-success' : 'label-warning'}">${dept ? 'Ja' : 'Nee'}</span></td><td><a href="/vehicles/1/patient/${id}">Aanrijden</a></td></tr>`;
 const hospDoc = new (require('jsdom').JSDOM)(`<table>${tr('Dichtbij zonder afdeling', '10,5', '5 / 10', 0, false, 1)}${tr('Vol', '8', '0 / 10', 0, true, 2)}${tr('Gouda', '43,53', '10 / 10', 10, true, 3)}${tr('AMC', '37,8', '28 / 30', 0, true, 4)}</table><a href="/vehicles/1/patient/-1">Zonder transport</a>`).window.document;
+const hs = w.__mks.expansionSteps([], [{ id: 1, caption: 'AWB 09-111 X', building_type: 3, level: 1 }], [], 1e9, { patients: 14 }).find((x) => x.key === 'hospital');
+const hsNone = w.__mks.expansionSteps([], [{ id: 2, caption: 'Zkh', building_type: 2 }], [], 1e9, {}).some((x) => x.key === 'hospital');
 const checks = {
+  hospitalStep: !!hs && hs.cost === 200000 && hs.typeId === 2 && hs.value === 52 && !hsNone,
   pickHospital: w.__mks.pickHospitalLink(hospDoc) === '/vehicles/1/patient/4',
   mergePlans: mp.map((x) => x.kind).join() === 'exp-car,vehicle,exp-level,station',
   stuckGuide: sg.length === 6 && !sg[0].ok && sg[0].fixes[0].url === '/buildings/3/active' && !sg[2].ok && /14 patiënten wacht/.test(sg[2].detail) && /Tekort: 12/.test(sg[2].detail) && !sg[3].ok && /3× Redvoertuig/.test(sg[4].detail) && !sg[5].ok,
