@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.40.0
+// @version      7.41.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -76,6 +76,7 @@
     { key: 'eventPriority', label: 'Evenementmeldingen bovenaan de prioriteiten en werklijst', def: true },
     { key: 'worklist', label: 'Werklijst: "Alarmeren → volgende uit mijn lijst"', def: false },
     { key: 'completeOnly', label: 'Alleen alarmeren als ALLE benodigde voertuigen vrij zijn, anders melding overslaan', def: false },
+    { key: 'autoSmartDispatch', label: 'Autopiloot: vastgelopen meldingen automatisch oplossen (voertuigen terughalen + alarmeren)', def: true },
     { key: 'queueBusyVehicles', label: 'Dooralarmeren bij tekort', def: true, needsReload: true },
     { key: 'autoReturnSurplus', label: 'Overbodige voertuigen terugsturen', def: true, needsReload: true },
     { key: 'coverageMap', label: 'Dekkingskaart (vrije TS per post)', def: true },
@@ -154,6 +155,7 @@
       }
       startExtras();
       if (CONFIG.vru.enabled) startExpansionOps();
+      startSmartDispatch();
     }
     // Page opened directly (or Tampermonkey injected into the frame)
     initPage(document);
@@ -7378,6 +7380,79 @@ ${rows
     );
     if (!link) return false;
     return (await followBackLink(link)).ok;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Autopilot: recall + alarm without any clicks                         */
+  /* ------------------------------------------------------------------ */
+
+  const SMART_COOLDOWN_MS = 10 * 60e3; // a vehicle the autopilot touched is left alone for a while (no ping-pong)
+  const smartTouched = new Map(); // vehicleId / 't'+missionId -> timestamp
+  let smartBusy = false;
+
+  const smartRecent = (key) => Date.now() - (smartTouched.get(key) || 0) < SMART_COOLDOWN_MS;
+
+  /**
+   * Alarms a mission in the background with the assistant's own selection. Only sends when EVERYTHING needed is
+   * available (all-or-nothing), otherwise nothing happens. Returns true when the alarm was sent.
+   */
+  async function alarmMissionInBackground(missionId) {
+    const doc = await fetchDoc(`/missions/${missionId}`);
+    const form = doc.getElementById('mission-form');
+    if (!form) return false;
+    const { needed } = await calculateNeeded(doc, getMissionTypeId(doc));
+    if (!Object.keys(needed).some((k) => needed[k] > 0)) return false;
+    const { selected, short } = selectVehicles(doc, needed);
+    if (!Object.keys(selected).length || Object.keys(short).length) return false;
+    const body = new FormData(form);
+    body.set('commit', 'Alarmeren');
+    const res = await fetch(form.getAttribute('action'), { method: 'POST', body, credentials: 'include' });
+    return res.ok;
+  }
+
+  /** One autopilot round: recall vehicles from stuck missions, then alarm the mission that became complete. */
+  async function runSmartDispatch() {
+    if (smartBusy || !setting('autoSmartDispatch')) return;
+    smartBusy = true;
+    try {
+      const [vehicles, buildings, types, credits] = await Promise.all([fetchJson('/api/vehicles'), fetchJson('/api/buildings'), loadMissionTypes(), loadMissionCredits()]);
+      const plans = planRecalls({
+        missions: readMissionList('#mission_list'),
+        vehicles,
+        enabledBuildings: new Set(buildings.filter((b) => b.enabled !== false).map((b) => b.id)),
+        types,
+        credits,
+        patientMissions: new Set(
+          [...mainDocument().querySelectorAll('.missionSideBarEntry')]
+            .filter((e) => (e.querySelector('[id^=mission_patients_]')?.textContent || '').trim())
+            .map((e) => e.getAttribute('mission_id')),
+        ),
+      })
+        .filter((p) => !smartRecent(`t${p.target.id}`) && p.vehicles.every((v) => !smartRecent(v.id)))
+        .slice(0, 2);
+      for (const plan of plans) {
+        smartTouched.set(`t${plan.target.id}`, Date.now());
+        let sent = 0;
+        for (const v of plan.vehicles) {
+          smartTouched.set(v.id, Date.now());
+          if (await recallVehicle(v.fromId, v.id).catch(() => false)) sent += 1;
+        }
+        if (sent !== plan.vehicles.length) continue; // refused (prisoners?) or failed: do not alarm half
+        await new Promise((r) => setTimeout(r, 4000)); // the recalled vehicles need a moment to show as free
+        const ok = await alarmMissionInBackground(plan.target.id).catch((e) => (log('smart alarm', e), false));
+        log(`Autopilot: ${plan.vehicles.map((x) => x.caption).join(', ')} van ${plan.vehicles[0].fromCaption} naar ${plan.target.caption}: ${ok ? 'gealarmeerd' : 'nog niet compleet'}`);
+        showToast(`Autopilot: ${plan.target.caption} ${ok ? 'gealarmeerd' : 'klaargezet'}`);
+      }
+    } catch (e) {
+      log('smart dispatch', e);
+    } finally {
+      smartBusy = false;
+    }
+  }
+
+  function startSmartDispatch() {
+    setTimeout(runSmartDispatch, 15000);
+    setInterval(runSmartDispatch, 45e3);
   }
   boot();
 })();
