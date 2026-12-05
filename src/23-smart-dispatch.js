@@ -177,13 +177,20 @@
     const typeId = getMissionTypeId(doc);
     const { needed } = await calculateNeeded(doc, typeId);
     if (!Object.keys(needed).some((k) => needed[k] > 0)) return 'nothing';
-    const { selected, short } = selectVehicles(doc, needed);
+    let { selected, short } = selectVehicles(doc, needed);
     // Kinds you own none of (e.g. a Voorlichter you never bought) can never be supplied: do not wait for them
     const ownedKinds = new Set((await fetchJson('/api/vehicles')).flatMap((v) => vehicleCategories(v)));
     Object.keys(short).forEach((k) => ownedKinds.has(k) || delete short[k]);
-    const partial = Object.keys(short).length > 0;
+    let partial = Object.keys(short).length > 0;
+    if (partial) {
+      if (setting('completeOnly')) return 'incomplete';
+      // Not complete: send what is free, but keep back the kinds another open mission is waiting for
+      doc.querySelectorAll('.vehicle_checkbox:checked').forEach((box) => box.click());
+      const free = Object.fromEntries(Object.entries(needed).filter(([k]) => !contended.has(k)));
+      ({ selected, short } = selectVehicles(doc, free));
+      partial = true;
+    }
     if (!Object.keys(selected).length) return partial ? 'incomplete' : 'nothing';
-    if (partial && (setting('completeOnly') || Object.keys(selected).some((k) => contended.has(k)))) return 'incomplete';
     await selectForResources(doc, typeId).catch(() => []); // adds water/pump vehicles when they are free; never blocks
     const body = new FormData(form);
     body.set('commit', 'Alarmeren');
