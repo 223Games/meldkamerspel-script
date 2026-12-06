@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.56.0
+// @version      7.57.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -7640,7 +7640,7 @@ ${rows
   }
 
   function startSmartDispatch() {
-    trackedInterval('Autopiloot', runSmartDispatch, 30e3, 10000);
+    trackedInterval('Autopiloot', runSmartDispatch, 45e3, 10000, [30e3, 60e3]); // random 30-60 s, no fixed beat
   }
   /* ------------------------------------------------------------------ */
   /* Activity bar: what the background tasks are doing (outside the VRU menu) */
@@ -7660,13 +7660,15 @@ ${rows
 
   /**
    * Runs `fn` now and then every `ms`, and records for the bar when it runs, how long it takes and when it runs next.
-   * A run that is still busy is not started again.
+   * A run that is still busy is not started again. `range` = [minMs, maxMs]: the next run comes after a random delay in
+   * that range, counted from the end of the previous run (so the rhythm is not a fixed beat).
    */
-  function trackedInterval(name, fn, ms, firstDelay = 5000) {
+  function trackedInterval(name, fn, ms, firstDelay = 5000, range = null) {
     const task = { name, ms, running: false, startedAt: 0, lastAt: 0, lastMs: 0, note: '', nextAt: Date.now() + firstDelay, error: '' };
     activityTasks.set(name, task);
+    const randomDelay = () => range[0] + Math.random() * (range[1] - range[0]);
     const run = async () => {
-      task.nextAt = Date.now() + ms;
+      if (!range) task.nextAt = Date.now() + ms;
       if (task.running) return;
       task.running = true;
       task.startedAt = Date.now();
@@ -7679,10 +7681,15 @@ ${rows
         task.running = false;
         task.lastAt = Date.now();
         task.lastMs = task.lastAt - task.startedAt;
+        if (range) {
+          const delay = randomDelay();
+          task.nextAt = Date.now() + delay;
+          setTimeout(run, delay);
+        }
       }
     };
     setTimeout(run, firstDelay);
-    setInterval(run, ms);
+    if (!range) setInterval(run, ms);
   }
 
   function renderActivityBar() {

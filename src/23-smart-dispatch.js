@@ -318,5 +318,5 @@
   }
 
   function startSmartDispatch() {
-    trackedInterval('Autopiloot', runSmartDispatch, 30e3, 10000);
+    trackedInterval('Autopiloot', runSmartDispatch, 45e3, 10000, [30e3, 60e3]); // random 30-60 s, no fixed beat
   }
