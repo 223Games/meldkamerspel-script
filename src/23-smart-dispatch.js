@@ -119,9 +119,8 @@
     // A mission with many vehicles on scene that only misses a little is nearly done: never take anything from it
     // A mission can be impossible: it needs more of a kind than you own in total (3 VEB wanted, 2 owned). It holds its
     // vehicles for nothing and may be robbed even when crowded; it is never "nearly done".
-    const ownedTotal = {};
-    vehicles.forEach((v) => vehicleCategories(v).forEach((k) => (ownedTotal[k] = (ownedTotal[k] || 0) + 1)));
-    const hopeless = (m) => Object.entries(missionNeeds(m, types)).some(([k, n]) => owned.has(k) && (onScene[m.id]?.[k] || 0) + (m.missing ? n : 0) > (ownedTotal[k] || 0) && (m.missing ? true : n > (ownedTotal[k] || 0)));
+    const hopelessSet = hopelessMissionIds(missions, vehicles, types);
+    const hopeless = (m) => hopelessSet.has(m.id);
     const nearlyDone = (m) => {
       if (hopeless(m)) return false;
       const gap = Object.values(shorts[m.id] || {}).reduce((a, b) => a + b, 0);
@@ -168,6 +167,59 @@
   }
 
   /**
+   * Missions that can never be completed: they need more of a kind than you own in total (an escalation to a bigger
+   * incident, or a type that wants 3 VEB while you have 2). Kinds you own none of are ignored (nothing to wait for). Pure.
+   */
+  function hopelessMissionIds(missions, vehicles, types) {
+    const ownedTotal = {};
+    const onScene = {};
+    vehicles.forEach((v) => {
+      vehicleCategories(v).forEach((k) => {
+        ownedTotal[k] = (ownedTotal[k] || 0) + 1;
+        if (v.fms_real === FMS.AT_MISSION && v.target_id) {
+          const m = (onScene[String(v.target_id)] ||= {});
+          m[k] = (m[k] || 0) + 1;
+        }
+      });
+    });
+    return new Set(
+      missions
+        .filter((m) => Object.entries(missionNeeds(m, types)).some(([k, n]) => ownedTotal[k] > 0 && (m.missing ? (onScene[m.id]?.[k] || 0) + n : n) > ownedTotal[k]))
+        .map((m) => m.id),
+    );
+  }
+
+  /**
+   * Vehicles to send back to their station because their mission can never be completed. Hopeless is only acted on when
+   * seen twice in a row (`seen` counts rounds), and never touches ambulances (patients), missions with patients or
+   * prisoner vehicles (recallVehicle refuses those). Pure apart from `seen`.
+   */
+  function planAbandon({ missions, vehicles, types, patientMissions = new Set(), seen = new Map() }) {
+    const hopeless = hopelessMissionIds(missions, vehicles, types);
+    [...seen.keys()].forEach((id) => hopeless.has(id) || seen.delete(id));
+    hopeless.forEach((id) => seen.set(id, (seen.get(id) || 0) + 1));
+    return missions
+      .filter((m) => hopeless.has(m.id) && seen.get(m.id) >= 2 && !patientMissions.has(m.id))
+      .map((mission) => ({
+        mission,
+        vehicles: vehicles.filter((v) => String(v.target_id) === mission.id && (v.fms_real === FMS.DRIVING || v.fms_real === FMS.AT_MISSION) && !vehicleCategories(v).includes('ambulances')),
+      }))
+      .filter((p) => p.vehicles.length);
+  }
+
+  /** Sends several vehicles of one mission back to their station with one page load. Returns how many were accepted. */
+  async function recallVehicles(missionId, vehicleIds) {
+    const doc = await fetchDoc(`/missions/${missionId}`);
+    let ok = 0;
+    for (const id of vehicleIds) {
+      if (doc.querySelector(`#vehicle_prisoner_select_${id}`)) continue;
+      const link = [...doc.querySelectorAll(`a[href*="/vehicles/${id}/backalarm"]`)].find((a) => /retour\s*post/i.test(a.textContent) && !/next_mission=/.test(a.getAttribute('href')));
+      if (link && (await followBackLink(link).catch(() => ({ ok: false }))).ok) ok += 1;
+    }
+    return ok;
+  }
+
+  /**
    * Presses "Retour post" for a vehicle via the mission page it drives to / stands at. Returns true when sent.
    * Refuses (false) when the vehicle has prisoners on board: those must be transported to a cell first.
    */
@@ -188,6 +240,7 @@
   const SMART_COOLDOWN_MS = 10 * 60e3; // a vehicle the autopilot touched is left alone for a while (no ping-pong)
   const smartTouched = new Map(); // vehicleId / 't'+missionId -> timestamp
   let smartBusy = false;
+  const smartAbandonSeen = new Map();
 
   const smartRecent = (key) => Date.now() - (smartTouched.get(key) || 0) < SMART_COOLDOWN_MS;
 
@@ -370,6 +423,22 @@
         log(`Autopilot: ${plan.vehicles.map((x) => x.caption).join(', ')} van ${plan.vehicles[0].fromCaption} naar ${plan.target.caption}: ${ok ? 'gealarmeerd' : 'nog niet compleet'}`);
         showToast(`Autopilot: ${plan.target.caption} ${ok ? 'gealarmeerd' : 'klaargezet'}`);
         activityNote('Autopiloot', `${plan.target.caption} ${ok ? 'gealarmeerd' : 'klaargezet'} (${formatClock(Date.now())})`);
+      }
+      // Missions that grew beyond what you own can never be completed: send their vehicles home so they are free again
+      if (setting('autoAbandonImpossible')) {
+        const patientIds = new Set(
+          [...mainDocument().querySelectorAll('.missionSideBarEntry')]
+            .filter((e) => (e.querySelector('[id^=mission_patients_]')?.textContent || '').trim())
+            .map((e) => e.getAttribute('mission_id')),
+        );
+        const abandon = planAbandon({ missions: missionRows, vehicles, types, patientMissions: patientIds, seen: smartAbandonSeen }).slice(0, 1);
+        for (const a of abandon) {
+          const n = await recallVehicles(a.mission.id, a.vehicles.map((v) => v.id)).catch(() => 0);
+          if (n) {
+            showToast(`Autopilot: ${n} voertuigen terug naar post (${a.mission.caption.slice(0, 30)} is niet te voltooien)`);
+            activityNote('Autopiloot', `${n} voertuigen terug naar post: ${a.mission.caption.slice(0, 30)} is niet te voltooien (${formatClock(Date.now())})`);
+          }
+        }
       }
       // After the recalls: alarm everything that can be completed, best-paying first
       await autoAlarmRound(missionRows, credits, 20, vehicles, types);

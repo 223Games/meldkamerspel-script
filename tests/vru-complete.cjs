@@ -2,7 +2,7 @@
 const { JSDOM } = require('jsdom');
 const path = require('path');
 const code = require('fs').readFileSync(path.join(__dirname, '..', 'meldkamerspel.user.js'), 'utf8');
-const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, vehicleCategories, pickPrisonerLinks, isEscalated, missionValue, planFireRenames, learnSuffixes, missionPriority, sceneCounts, applyUrgency, initActivityBar, trackedInterval, activityNote, activityTasks, isUnstaffedPoliceMission };\n})();');
+const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, vehicleCategories, pickPrisonerLinks, isEscalated, missionValue, planFireRenames, learnSuffixes, missionPriority, sceneCounts, applyUrgency, initActivityBar, trackedInterval, activityNote, activityTasks, isUnstaffedPoliceMission, planAbandon, hopelessMissionIds };\n})();');
 if (body === code) throw new Error('footer not found');
 const w = new JSDOM('<div id="mission_list"></div>', { url: 'https://www.meldkamerspel.com/', runScripts: 'outside-only' }).window;
 Object.assign(w, { GM_getValue: (k, d) => d, GM_setValue: () => {}, GM_registerMenuCommand: () => {}, GM_xmlhttpRequest: () => {}, unsafeWindow: w });
@@ -171,7 +171,18 @@ const hp = w.__mks.planRecalls({
 });
 const polOnly = { id: '5', state: 'red', typeId: '1', missing: { missing: { police_cars: 2 }, unknown: [] } };
 const polFire = { id: '6', state: 'red', typeId: '1', missing: { missing: { police_cars: 2, firetrucks: 1 }, unknown: [] } };
+const abVeh = [
+  { id: 1, vehicle_type: 11, fms_real: 4, target_id: 7, building_id: 1 },
+  { id: 2, vehicle_type: 11, fms_real: 4, target_id: 7, building_id: 1 },
+  { id: 3, vehicle_type: 1, fms_real: 3, target_id: 7, building_id: 1 },
+  { id: 4, vehicle_type: 16, fms_real: 4, target_id: 7, building_id: 1 },
+];
+const abMissions = [{ id: '7', state: 'yellow', typeId: '1', missing: { missing: { gwmess: 1 }, unknown: [] } }];
+const abSeen = new Map();
+const abFirst = w.__mks.planAbandon({ missions: abMissions, vehicles: abVeh, types: {}, seen: abSeen });
+const abSecond = w.__mks.planAbandon({ missions: abMissions, vehicles: abVeh, types: {}, seen: abSeen });
 const checks = {
+  abandonImpossible: abFirst.length === 0 && abSecond.length === 1 && abSecond[0].vehicles.length === 3 && !abSecond[0].vehicles.some((v) => v.id === 4),
   policeSkip: w.__mks.isUnstaffedPoliceMission(polOnly, {}, { police_cars: 1 }) === true && w.__mks.isUnstaffedPoliceMission(polOnly, {}, { police_cars: 2 }) === false && w.__mks.isUnstaffedPoliceMission(polFire, {}, {}) === false && w.__mks.isUnstaffedPoliceMission({ ...polOnly, missing: { missing: { ambulances: 1 }, unknown: [] } }, {}, { ambulances: 0 }) === true,
   hopelessMission: hp.length === 1 && hp[0].target.id === '2' && hp[0].vehicles.length === 1 && hp[0].vehicles[0].fromId === '1',
   urgency: ub[0].urgent === 5 && ub[1].urgent === 0 && ub[2].urgent === 0 && ub[3].urgent === 98 && ub[4].urgent === 0,
