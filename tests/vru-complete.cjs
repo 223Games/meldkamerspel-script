@@ -182,7 +182,7 @@ const abSeen = new Map();
 const abFirst = w.__mks.planAbandon({ missions: abMissions, vehicles: abVeh, types: {}, seen: abSeen });
 const abSecond = w.__mks.planAbandon({ missions: abMissions, vehicles: abVeh, types: {}, seen: abSeen });
 const checks = {
-  abandonImpossible: abFirst.length === 0 && abSecond.length === 1 && abSecond[0].vehicles.length === 3 && !abSecond[0].vehicles.some((v) => v.id === 4),
+  abandonImpossible: abFirst.length === 0 && abSecond.length === 1 && abSecond[0].vehicles.length === 4 && w.__mks.planAbandon({ missions: abMissions, vehicles: abVeh, types: {}, seen: abSeen, patientMissions: new Set(['7']) })[0].vehicles.length === 3,
   policeSkip: w.__mks.isUnstaffedPoliceMission(polOnly, {}, { police_cars: 1 }) === true && w.__mks.isUnstaffedPoliceMission(polOnly, {}, { police_cars: 2 }) === false && w.__mks.isUnstaffedPoliceMission(polFire, {}, {}) === false && w.__mks.isUnstaffedPoliceMission({ ...polOnly, missing: { missing: { ambulances: 1 }, unknown: [] } }, {}, { ambulances: 0 }) === true,
   hopelessMission: hp.length === 1 && hp[0].target.id === '2' && hp[0].vehicles.length === 1 && hp[0].vehicles[0].fromId === '1',
   urgency: ub[0].urgent === 5 && ub[1].urgent === 0 && ub[2].urgent === 0 && ub[3].urgent === 98 && ub[4].urgent === 0,

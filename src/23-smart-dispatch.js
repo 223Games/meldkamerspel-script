@@ -191,18 +191,18 @@
 
   /**
    * Vehicles to send back to their station because their mission can never be completed. Hopeless is only acted on when
-   * seen twice in a row (`seen` counts rounds), and never touches ambulances (patients), missions with patients or
-   * prisoner vehicles (recallVehicle refuses those). Pure apart from `seen`.
+   * seen twice in a row (`seen` counts rounds). Everything goes home, except ambulances while the mission still has
+   * patients (they must go to hospital) and prisoner vehicles (recallVehicle refuses those). Pure apart from `seen`.
    */
   function planAbandon({ missions, vehicles, types, patientMissions = new Set(), seen = new Map() }) {
     const hopeless = hopelessMissionIds(missions, vehicles, types);
     [...seen.keys()].forEach((id) => hopeless.has(id) || seen.delete(id));
     hopeless.forEach((id) => seen.set(id, (seen.get(id) || 0) + 1));
     return missions
-      .filter((m) => hopeless.has(m.id) && seen.get(m.id) >= 2 && !patientMissions.has(m.id))
+      .filter((m) => hopeless.has(m.id) && seen.get(m.id) >= 2)
       .map((mission) => ({
         mission,
-        vehicles: vehicles.filter((v) => String(v.target_id) === mission.id && (v.fms_real === FMS.DRIVING || v.fms_real === FMS.AT_MISSION) && !vehicleCategories(v).includes('ambulances')),
+        vehicles: vehicles.filter((v) => String(v.target_id) === mission.id && (v.fms_real === FMS.DRIVING || v.fms_real === FMS.AT_MISSION) && !(patientMissions.has(mission.id) && vehicleCategories(v).includes('ambulances'))),
       }))
       .filter((p) => p.vehicles.length);
   }
