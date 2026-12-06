@@ -171,6 +171,7 @@ const checks = {
   planStepView: /POL 42/.test(v1.title) && v1.buttons.length === 1 && v1.buttons[0].textContent === 'Uitbouwen' && /09-48/.test(v2.title) && v2.buttons.length === 1,
   hospitalStep: !!hs && hs.cost === 200000 && hs.typeId === 2 && hs.value === 52 && !hsNone,
   pickHospital: w.__mks.pickHospitalLink(hospDoc) === '/vehicles/1/patient/4',
+  pickOwnHospital: w.__mks.pickHospitalLink(hospDoc, new Set(['1'])) === '/vehicles/1/patient/1' && w.__mks.pickHospitalLink(hospDoc, new Set(['2'])) === '/vehicles/1/patient/4',
   mergePlans: mp.map((x) => x.kind).join() === 'exp-car,vehicle,exp-level,station',
   stuckGuide: sg.length === 6 && !sg[0].ok && sg[0].fixes[0].url === '/buildings/3/active' && !sg[2].ok && /14 patiënten wacht/.test(sg[2].detail) && /Tekort: 12/.test(sg[2].detail) && !sg[3].ok && /3× Redvoertuig/.test(sg[4].detail) && !sg[5].ok,
   staffingStatus: ss.length === 2 && ss[0].b.id === 1 && ss[0].short && ss[0].missing === 4 && ss[1].b.id === 2 && !ss[1].short && ss[1].missing === 1,

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.59.0
+// @version      7.60.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -7044,8 +7044,10 @@ ${rows
   /**
    * Best hospital on a vehicle's "Spraakaanvraag" page: free beds, matching department ("Ja") first,
    * then the shortest distance weighted by the cost percentage. Returns the "Aanrijden" href or null. Pure.
+   * `ownIds`: your own hospitals. One with a free bed always wins: a short trip keeps the few ambulances available,
+   * which matters more than a matching department 40 km away.
    */
-  function pickHospitalLink(doc) {
+  function pickHospitalLink(doc, ownIds = new Set()) {
     const num = (t) => parseFloat(String(t).replace(/\./g, '').replace(',', '.')) || 0;
     const rows = [...doc.querySelectorAll('table tr')]
       .map((row) => {
@@ -7055,10 +7057,11 @@ ${rows
         const cells = [...row.querySelectorAll('td.hidden-xs')].map((c) => c.textContent.replace(/\s+/g, ' ').trim());
         const [km, beds, cost] = cells;
         const free = parseInt(String(beds).split('/')[0], 10) || 0;
-        return { href, km: num(km), free, cost: num(cost), dept: !!row.querySelector('.label-success') };
+        const hospitalId = href.match(/\/patient\/(\d+)/)?.[1];
+        return { href, km: num(km), free, cost: num(cost), dept: !!row.querySelector('.label-success'), own: ownIds.has(hospitalId) };
       })
       .filter((r) => r && r.free > 0);
-    rows.sort((a, b) => Number(b.dept) - Number(a.dept) || a.km * (1 + a.cost / 100) - b.km * (1 + b.cost / 100));
+    rows.sort((a, b) => Number(b.own) - Number(a.own) || Number(b.dept) - Number(a.dept) || a.km * (1 + a.cost / 100) - b.km * (1 + b.cost / 100));
     return rows[0]?.href || null;
   }
 
@@ -7113,11 +7116,12 @@ ${rows
     hospitalBusy = true;
     try {
       const vehicles = await fetchJson('/api/vehicles', { fresh: true });
+      const ownHospitals = new Set((await fetchJson('/api/buildings')).filter((b) => b.building_type === BUILDING.HOSPITAL).map((b) => String(b.id)));
       const pending = vehicles.filter((x) => x.fms_real === FMS.RADIO_REQUEST);
       for (const v of pending.filter((x) => x.vehicle_type !== VEHICLE_TYPE.AMBULANCE)) await answerPrisonerRequest(v);
       for (const v of pending.filter((x) => x.vehicle_type === VEHICLE_TYPE.AMBULANCE)) {
         const html = await fetch(`/vehicles/${v.id}`, { credentials: 'include' }).then((r) => r.text());
-        const href = pickHospitalLink(new DOMParser().parseFromString(html, 'text/html'));
+        const href = pickHospitalLink(new DOMParser().parseFromString(html, 'text/html'), ownHospitals);
         if (href) {
           await fetch(href, { credentials: 'include' });
           log('hospital chosen for', v.caption, href);
