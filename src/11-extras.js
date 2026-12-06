@@ -101,10 +101,10 @@
           lng: parseFloat(entry.getAttribute('longitude')),
           state: ['red', 'yellow', 'green'].find((s) => panel?.classList.contains(`mission_panel_${s}`)) || 'red',
           missing: missingText ? parseMissingVehicles(missingText) : null,
-          // Red progress bar = the mission is failing while vehicles are missing; width = how far the countdown is (0-100)
-          urgent: (() => {
-            const bar = entry.querySelector(`#mission_bar_${id}`);
-            return bar?.classList.contains('progress-bar-danger') ? parseFloat(bar.style.width) || 0 : 0;
+          // Red bar width (0-100) of the mission: the game counts it DOWN (verified live: 96 → 95 → 94); at 0 the mission is lost
+          bar: (() => {
+            const el = entry.querySelector(`#mission_bar_${id}`);
+            return el?.classList.contains('progress-bar-danger') ? parseFloat(el.style.width) || 0 : null;
           })(),
         };
       });

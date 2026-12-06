@@ -2,7 +2,7 @@
 const { JSDOM } = require('jsdom');
 const path = require('path');
 const code = require('fs').readFileSync(path.join(__dirname, '..', 'meldkamerspel.user.js'), 'utf8');
-const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, vehicleCategories, pickPrisonerLinks, isEscalated, missionValue, planFireRenames, learnSuffixes, missionPriority, sceneCounts, initActivityBar, trackedInterval, activityNote };\n})();');
+const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, vehicleCategories, pickPrisonerLinks, isEscalated, missionValue, planFireRenames, learnSuffixes, missionPriority, sceneCounts, applyUrgency, initActivityBar, trackedInterval, activityNote };\n})();');
 if (body === code) throw new Error('footer not found');
 const w = new JSDOM('<div id="mission_list"></div>', { url: 'https://www.meldkamerspel.com/', runScripts: 'outside-only' }).window;
 Object.assign(w, { GM_getValue: (k, d) => d, GM_setValue: () => {}, GM_registerMenuCommand: () => {}, GM_xmlhttpRequest: () => {}, unsafeWindow: w });
@@ -153,7 +153,10 @@ const nd = w.__mks.planRecalls({
 });
 const urgentP = w.__mks.missionPriority({ id: '1', typeId: '10', urgent: 80 }, { 10: 100 }, {});
 const calmP = w.__mks.missionPriority({ id: '2', typeId: '11', urgent: 0 }, { 11: 1000 }, {});
+const seenBars = new Map([['a', 96], ['b', 60], ['c', 100]]);
+const ub = w.__mks.applyUrgency([{ id: 'a', bar: 95 }, { id: 'b', bar: 60 }, { id: 'c', bar: 100 }, { id: 'd', bar: 2 }, { id: 'e', bar: null }], seenBars);
 const checks = {
+  urgency: ub[0].urgent === 5 && ub[1].urgent === 0 && ub[2].urgent === 0 && ub[3].urgent === 98 && ub[4].urgent === 0,
   urgentBar: urgentP > calmP,
   nearlyDone: nd.length === 0 && w.__mks.missionPriority({ id: '1', typeId: '10' }, { 10: 100 }, { 1: 12 }) > w.__mks.missionPriority({ id: '2', typeId: '11' }, { 11: 900 }, {}),
   fireNames: fnPlan.length === 3 && fnPlan.find((r) => r.id === 10).to === "BRW 09-0895 VL" && fnPlan.find((r) => r.id === 12).to === 'BRW 09-0897 CO' && fnPlan.find((r) => r.id === 13).to === 'BRW 09-2969 DB-VI',

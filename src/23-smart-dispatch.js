@@ -20,6 +20,22 @@
     return mission.isEvent && eventBonus ? base * 1.5 + 300 : base;
   }
 
+  const smartBarSeen = new Map(); // missionId -> last bar width seen
+
+  /**
+   * Sets `mission.urgent` (0-100): how far the red bar has counted down, for missions whose bar is actually moving or
+   * already low. Many missions sit at a fixed 60 or 100 without counting: those are not urgent. `seen` = id -> last width.
+   */
+  function applyUrgency(missions, seen) {
+    missions.forEach((m) => {
+      const prev = seen.get(m.id);
+      const counting = m.bar !== null && prev !== undefined && m.bar < prev;
+      m.urgent = m.bar !== null && (counting || m.bar < 50) ? 100 - m.bar : 0;
+      if (m.bar !== null) seen.set(m.id, m.bar);
+    });
+    return missions;
+  }
+
   /** Vehicles standing on scene per mission id. Pure. */
   function sceneCounts(vehicles) {
     const counts = {};
@@ -257,7 +273,10 @@
     smartBusy = true;
     try {
       // Events (open days, exercises) sit in their own list; they count as missions too
-      const missionRows = [...readMissionList('#mission_list'), ...readMissionList('#mission_list_sicherheitswache').map((m) => ({ ...m, isEvent: true }))];
+      const missionRows = applyUrgency(
+        [...readMissionList('#mission_list'), ...readMissionList('#mission_list_sicherheitswache').map((m) => ({ ...m, isEvent: true }))],
+        smartBarSeen,
+      );
       // Cheap exit: nothing is waiting for vehicles, so there is nothing to untangle
       if (!missionRows.some((m) => m.state !== 'green')) return;
       const [vehicles, buildings, types, credits] = await Promise.all([fetchJson('/api/vehicles'), fetchJson('/api/buildings'), loadMissionTypes(), loadMissionCredits()]);
