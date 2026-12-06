@@ -193,6 +193,12 @@
     if (!form) return 'nothing';
     const typeId = getMissionTypeId(doc);
     const { needed } = await calculateNeeded(doc, typeId);
+    // Fresh mission (nothing on the way yet): also send what the inzetgeheugen learned this type really asks for
+    const hasVehicles = doc.querySelector('#mission_vehicle_driving tbody tr, #mission_vehicle_at_mission tbody tr');
+    if (!hasVehicles) {
+      const learned = estimateMinimum(typeId, await loadMissionTypes()).min;
+      Object.entries(learned).forEach(([k, n]) => DISPATCH_CATEGORIES[k] && (needed[k] = Math.max(needed[k] || 0, n)));
+    }
     if (!Object.keys(needed).some((k) => needed[k] > 0)) return 'nothing';
     let { selected, short } = selectVehicles(doc, needed);
     // Kinds you own none of (e.g. a Voorlichter you never bought) can never be supplied: do not wait for them
@@ -213,6 +219,10 @@
     const body = new FormData(form);
     body.set('commit', 'Alarmeren');
     const res = await fetch(form.getAttribute('action'), { method: 'POST', body, credentials: 'include' });
+    if (res.ok) {
+      // Keep learning from what the autopilot sent, as the mission window does for manual alarms
+      rememberMissionSnapshot(missionId, { typeId, name: (doc.getElementById('missionH1')?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80), used: selected, required: {} });
+    }
     return res.ok ? (partial ? 'partial' : 'sent') : 'error';
   }
 
