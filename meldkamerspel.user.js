@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.60.0
+// @version      7.61.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -7443,7 +7443,13 @@ ${rows
     const missionById = new Map(missions.map((m) => [m.id, m]));
     const scene = sceneCounts(vehicles);
     // A mission with many vehicles on scene that only misses a little is nearly done: never take anything from it
+    // A mission can be impossible: it needs more of a kind than you own in total (3 VEB wanted, 2 owned). It holds its
+    // vehicles for nothing and may be robbed even when crowded; it is never "nearly done".
+    const ownedTotal = {};
+    vehicles.forEach((v) => vehicleCategories(v).forEach((k) => (ownedTotal[k] = (ownedTotal[k] || 0) + 1)));
+    const hopeless = (m) => Object.entries(missionNeeds(m, types)).some(([k, n]) => owned.has(k) && (onScene[m.id]?.[k] || 0) + (m.missing ? n : 0) > (ownedTotal[k] || 0) && (m.missing ? true : n > (ownedTotal[k] || 0)));
     const nearlyDone = (m) => {
+      if (hopeless(m)) return false;
       const gap = Object.values(shorts[m.id] || {}).reduce((a, b) => a + b, 0);
       return gap > 0 && (scene[m.id] || 0) >= 3 * gap;
     };
@@ -7451,32 +7457,37 @@ ${rows
     const used = new Set();
     const suggestions = [];
     [...missions]
-      .filter(stuck)
+      .filter((m) => stuck(m) && !hopeless(m))
       .sort((a, b) => missionPriority(b, credits, scene) - missionPriority(a, credits, scene))
       .forEach((target) => {
         const gaps = shorts[target.id];
-        const cats = Object.keys(gaps);
-        // Only worth it when ONE category blocks the target and recalling gets it complete
-        if (cats.length !== 1) return;
-        const [cat] = cats;
-        const candidates = vehicles
-          .filter((v) => (v.fms_real === FMS.DRIVING || v.fms_real === FMS.AT_MISSION) && v.target_id && String(v.target_id) !== target.id && !used.has(v.id) && vehicleCategories(v).includes(cat))
-          // patients first: no ambulance leaves a scene, and nothing leaves a mission that still has patients
-          .filter((v) => v.fms_real === FMS.DRIVING || (!vehicleCategories(v).includes('ambulances') && !patientMissions.has(String(v.target_id))))
-          .map((v) => ({ v, from: missionById.get(String(v.target_id)) }))
-          // The source mission must itself be stuck, so it cannot finish anyway: either on a different category,
-          // or on the SAME scarce category but paying less (deadlock: two missions each wait for the other's unit,
-          // so the better paying one gets it). Strictly less, so a vehicle never goes back and forth.
-          .filter(({ from }) => from && !nearlyDone(from) && stuck(from) && (Object.keys(shorts[from.id]).some((k) => k !== cat) || missionPriority(target, credits, scene) > missionPriority(from, credits, scene)))
-          // driving vehicles first (no work lost), then the least valuable source mission
-          .sort((a, b) => (a.v.fms_real === FMS.DRIVING ? 0 : 1) - (b.v.fms_real === FMS.DRIVING ? 0 : 1) || (missionValue(a.from, credits)) - (missionValue(b.from, credits)));
-        if (candidates.length < gaps[cat]) return;
-        const picked = candidates.slice(0, gaps[cat]);
-        picked.forEach(({ v }) => used.add(v.id));
+        const taken = new Set();
+        const picks = [];
+        // Every blocking kind must be coverable from other stuck missions, otherwise recalling would achieve nothing
+        const allCovered = Object.keys(gaps).every((cat) => {
+          const candidates = vehicles
+            .filter((v) => (v.fms_real === FMS.DRIVING || v.fms_real === FMS.AT_MISSION) && v.target_id && String(v.target_id) !== target.id && !used.has(v.id) && !taken.has(v.id) && vehicleCategories(v).includes(cat))
+            // patients first: no ambulance leaves a scene, and nothing leaves a mission that still has patients
+            .filter((v) => v.fms_real === FMS.DRIVING || (!vehicleCategories(v).includes('ambulances') && !patientMissions.has(String(v.target_id))))
+            .map((v) => ({ v, from: missionById.get(String(v.target_id)), cat }))
+            // The source mission must itself be stuck, so it cannot finish anyway: impossible, or stuck on a different
+            // kind, or on the SAME scarce kind but paying less (strictly less, so a vehicle never goes back and forth).
+            .filter(({ from }) => from && !nearlyDone(from) && stuck(from) && (hopeless(from) || Object.keys(shorts[from.id]).some((k) => k !== cat) || missionPriority(target, credits, scene) > missionPriority(from, credits, scene)))
+            // impossible missions first, then driving vehicles (no work lost), then the least valuable source mission
+            .sort((a, b) => Number(hopeless(b.from)) - Number(hopeless(a.from)) || (a.v.fms_real === FMS.DRIVING ? 0 : 1) - (b.v.fms_real === FMS.DRIVING ? 0 : 1) || missionValue(a.from, credits) - missionValue(b.from, credits));
+          if (candidates.length < gaps[cat]) return false;
+          candidates.slice(0, gaps[cat]).forEach((c) => {
+            taken.add(c.v.id);
+            picks.push(c);
+          });
+          return true;
+        });
+        if (!allCovered || !picks.length) return;
+        picks.forEach(({ v }) => used.add(v.id));
         suggestions.push({
           target,
-          vehicles: picked.map(({ v, from }) => ({ id: v.id, caption: v.caption, atScene: v.fms_real === FMS.AT_MISSION, fromId: from.id, fromCaption: from.caption, fromStuckOn: Object.keys(shorts[from.id]) })),
-          category: cat,
+          vehicles: picks.map(({ v, from }) => ({ id: v.id, caption: v.caption, atScene: v.fms_real === FMS.AT_MISSION, fromId: from.id, fromCaption: from.caption, fromStuckOn: Object.keys(shorts[from.id]) })),
+          category: picks[0].cat,
         });
       });
     return suggestions;

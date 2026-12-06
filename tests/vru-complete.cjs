@@ -148,14 +148,29 @@ const nd = w.__mks.planRecalls({
     { id: '1', caption: 'Sporthal', typeId: '10', state: 'yellow', missing: { missing: { platform_trucks: 1 }, unknown: [] } },
     { id: '2', caption: 'Lekkage', typeId: '11', state: 'red', missing: { missing: { platform_trucks: 1 }, unknown: [] } },
   ],
-  vehicles: [...sceneVeh, { id: 899, caption: 'AL 1', vehicle_type: 2, fms_real: 4, target_id: 1, building_id: 1 }],
+  vehicles: [...sceneVeh, { id: 899, caption: 'AL 1', vehicle_type: 2, fms_real: 4, target_id: 1, building_id: 1 }, { id: 898, caption: 'AL 2', vehicle_type: 2, fms_real: 6, building_id: 1 }],
   enabledBuildings: new Set([1]), types: {}, credits: { 10: 100, 11: 900 },
 });
 const urgentP = w.__mks.missionPriority({ id: '1', typeId: '10', urgent: 80 }, { 10: 100 }, {});
 const calmP = w.__mks.missionPriority({ id: '2', typeId: '11', urgent: 0 }, { 11: 1000 }, {});
 const seenBars = new Map([['a', 96], ['b', 60], ['c', 100]]);
 const ub = w.__mks.applyUrgency([{ id: 'a', bar: 95 }, { id: 'b', bar: 60 }, { id: 'c', bar: 100 }, { id: 'd', bar: 2 }, { id: 'e', bar: null }], seenBars);
+// Impossible mission: needs 3 VEB, you own 2 and both are there; another mission needs 1 VEB (+ an HOvD you have free)
+const hp = w.__mks.planRecalls({
+  missions: [
+    { id: '1', caption: 'Akkerbrand', typeId: '10', state: 'yellow', missing: { missing: { gwmess: 1 }, unknown: [] } },
+    { id: '2', caption: 'LPG', typeId: '11', state: 'red', missing: { missing: { gwmess: 1, mobile_command_vehicles: 1 }, unknown: [] } },
+  ],
+  vehicles: [
+    { id: 901, caption: 'VEB 1', vehicle_type: 11, fms_real: 4, target_id: 1, building_id: 1 },
+    { id: 902, caption: 'VEB 2', vehicle_type: 11, fms_real: 4, target_id: 1, building_id: 1 },
+    ...Array.from({ length: 12 }, (_, i) => ({ id: 910 + i, caption: `TS ${i}`, vehicle_type: 1, fms_real: 4, target_id: 1, building_id: 1 })),
+    { id: 903, caption: 'HOvD 1', vehicle_type: 19, fms_real: 2, building_id: 1 },
+  ],
+  enabledBuildings: new Set([1]), types: {}, credits: { 10: 100, 11: 300 },
+});
 const checks = {
+  hopelessMission: hp.length === 1 && hp[0].target.id === '2' && hp[0].vehicles.length === 1 && hp[0].vehicles[0].fromId === '1',
   urgency: ub[0].urgent === 5 && ub[1].urgent === 0 && ub[2].urgent === 0 && ub[3].urgent === 98 && ub[4].urgent === 0,
   urgentBar: urgentP > calmP,
   nearlyDone: nd.length === 0 && w.__mks.missionPriority({ id: '1', typeId: '10' }, { 10: 100 }, { 1: 12 }) > w.__mks.missionPriority({ id: '2', typeId: '11' }, { 11: 900 }, {}),
