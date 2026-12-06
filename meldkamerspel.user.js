@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.61.0
+// @version      7.62.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -78,6 +78,7 @@
     { key: 'completeOnly', label: 'Alleen alarmeren als ALLE benodigde voertuigen vrij zijn, anders melding overslaan', def: false },
     { key: 'autoAlarm', label: 'Autopiloot: meldingen zelf alarmeren (beste opbrengst eerst, alleen als alles vrij is)', def: true },
     { key: 'autoSmartDispatch', label: 'Autopiloot: vastgelopen meldingen automatisch oplossen (voertuigen terughalen + alarmeren)', def: true },
+    { key: 'skipUnstaffedPolice', label: 'Autopiloot: pure politie-/ambulancemeldingen overslaan zolang je niet genoeg vrije eenheden hebt om ze te vullen', def: true },
     { key: 'autoReleasePrisoners', label: 'Arrestant vrijlaten als je geen cel hebt (zodat de politie weer vrij is)', def: true },
     { key: 'activityBar', label: 'Statusbalk onderin: wat het script nu doet en wanneer de volgende ronde komt', def: true },
     { key: 'autoFireNames', label: 'Brandweer: specials zonder VRU-naam (bijv. DA-VL) automatisch een passende naam geven', def: true },
@@ -7580,6 +7581,18 @@ ${rows
    * Alarms open missions by itself, best-paying first, at most `maxTries` attempts per round. A mission that
    * cannot be completed yet waits 3 minutes before the next attempt, so the round reaches the others too.
    */
+  /**
+   * A mission that only asks for police and/or ambulance units (no fire at all) while fewer are free than it needs:
+   * alarming it would just tie up the few crews there are. Mixed missions with fire are not skipped, the fire part is
+   * worth sending. `free` = { police_cars, ambulances }. Pure.
+   */
+  function isUnstaffedPoliceMission(mission, types, free) {
+    const needs = missionNeeds(mission, types);
+    const kinds = Object.keys(needs);
+    const freeOf = (k) => (typeof free === 'number' ? (k === 'police_cars' ? free : Infinity) : free?.[k] || 0);
+    return kinds.length > 0 && kinds.every((k) => k === 'police_cars' || k === 'ambulances') && kinds.some((k) => needs[k] > freeOf(k));
+  }
+
   async function autoAlarmRound(missions, credits, maxTries = 20, vehicles = [], types = {}) {
     const scene = sceneCounts(vehicles);
     if (!setting('autoAlarm')) return 0;
@@ -7595,8 +7608,18 @@ ${rows
       }
       smartSeenType.set(m.id, m.typeId);
     });
+    const freeCrews = {};
+    vehicles
+      .filter((v) => FREE_FMS.has(v.fms_real))
+      .forEach((v) => ['police_cars', 'ambulances'].forEach((k) => vehicleCategories(v).includes(k) && (freeCrews[k] = (freeCrews[k] || 0) + 1)));
+    let skippedPolice = 0;
     const candidates = missions
       .filter((m) => m.state !== 'green' && !openIds.has(m.id) && Date.now() >= (smartRetryAt.get(m.id) || 0))
+      .filter((m) => {
+        const skip = setting('skipUnstaffedPolice') && isUnstaffedPoliceMission(m, types, freeCrews);
+        if (skip) skippedPolice += 1;
+        return !skip;
+      })
       .sort((a, b) => Number(escalated.has(b.id)) - Number(escalated.has(a.id)) || missionPriority(b, credits, scene) - missionPriority(a, credits, scene))
       .slice(0, maxTries);
     // A kind is only held back for other missions when it is SCARCE: more open missions want it than there are free
@@ -7629,7 +7652,7 @@ ${rows
       .sort((a, b) => b[1] - a[1])
       .slice(0, 3)
       .map(([k, n]) => `${DISPATCH_CATEGORIES[k]?.label || k}×${n}`);
-    activityNote('Autopiloot', `${missions.filter((m) => m.state !== 'green').length} open · ${tried} geprobeerd · ${sent} gealarmeerd${lastSent ? ` (${lastSent})` : ''}${top.length ? ` · tekort: ${top.join(', ')}` : ''} (${formatClock(Date.now())})`);
+    activityNote('Autopiloot', `${missions.filter((m) => m.state !== 'green').length} open · ${tried} geprobeerd · ${sent} gealarmeerd${lastSent ? ` (${lastSent})` : ''}${skippedPolice ? ` · ${skippedPolice} politie/ambu overgeslagen (te weinig vrij)` : ''}${top.length ? ` · tekort: ${top.join(', ')}` : ''} (${formatClock(Date.now())})`);
     return sent;
   }
 
