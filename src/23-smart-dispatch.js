@@ -241,6 +241,7 @@
   const smartTouched = new Map(); // vehicleId / 't'+missionId -> timestamp
   let smartBusy = false;
   const smartAbandonSeen = new Map();
+  let smartWhyText = '';
 
   const smartRecent = (key) => Date.now() - (smartTouched.get(key) || 0) < SMART_COOLDOWN_MS;
 
@@ -339,11 +340,23 @@
       .filter((v) => FREE_FMS.has(v.fms_real))
       .forEach((v) => ['police_cars', 'ambulances'].forEach((k) => vehicleCategories(v).includes(k) && (freeCrews[k] = (freeCrews[k] || 0) + 1)));
     let skippedPolice = 0;
+    // Why a mission is NOT being alarmed, for the status bar (top missions by priority only)
+    const why = [];
+    const note = (m, reason) => why.push({ m, reason });
     const candidates = missions
-      .filter((m) => m.state !== 'green' && !openIds.has(m.id) && Date.now() >= (smartRetryAt.get(m.id) || 0))
+      .filter((m) => {
+        if (m.state === 'green') return false;
+        if (openIds.has(m.id)) return note(m, 'melding staat open in een venster'), false;
+        const wait = (smartRetryAt.get(m.id) || 0) - Date.now();
+        if (wait > 0) return note(m, `wacht ${Math.ceil(wait / 60e3)} min op nieuwe poging (${(smartShortReason.get(m.id) || []).map((k) => DISPATCH_CATEGORIES[k]?.label || k).join('+') || 'eerder niets te sturen'})`), false;
+        return true;
+      })
       .filter((m) => {
         const skip = setting('skipUnstaffedPolice') && isUnstaffedPoliceMission(m, types, freeCrews);
-        if (skip) skippedPolice += 1;
+        if (skip) {
+          skippedPolice += 1;
+          note(m, `politie/ambu te weinig vrij (${freeCrews.police_cars || 0} POL, ${freeCrews.ambulances || 0} AMB)`);
+        }
         return !skip;
       })
       .sort((a, b) => Number(escalated.has(b.id)) - Number(escalated.has(a.id)) || missionPriority(b, credits, scene) - missionPriority(a, credits, scene))
@@ -367,6 +380,7 @@
       tried += 1;
       const result = await alarmMissionInBackground(m.id, contended).catch((e) => (log('auto alarm', m.id, e), 'error'));
       smartRetryAt.set(m.id, Date.now() + (m.urgent > 0 && result !== 'sent' ? 0.5 : result === 'sent' ? 2 : result === 'partial' ? 1 : 3) * 60e3);
+      if (result !== 'sent') note(m, result === 'partial' ? 'deels gealarmeerd' : result === 'error' ? 'fout bij alarmeren' : result === 'nothing' ? 'niets te sturen (geen alarmeerformulier of niets nodig)' : `niet compleet: mist ${(smartShortReason.get(m.id) || []).map((k) => DISPATCH_CATEGORIES[k]?.label || k).join(', ')}`);
       if (result === 'incomplete') (smartShortReason.get(m.id) || []).forEach((k) => (blocked[k] = (blocked[k] || 0) + 1));
       if (result === 'sent' || result === 'partial') {
         sent += 1;
@@ -379,6 +393,13 @@
       .slice(0, 3)
       .map(([k, n]) => `${DISPATCH_CATEGORIES[k]?.label || k}×${n}`);
     activityNote('Autopiloot', `${missions.filter((m) => m.state !== 'green').length} open · ${tried} geprobeerd · ${sent} gealarmeerd${lastSent ? ` (${lastSent})` : ''}${skippedPolice ? ` · ${skippedPolice} politie/ambu overgeslagen (te weinig vrij)` : ''}${top.length ? ` · tekort: ${top.join(', ')}` : ''} (${formatClock(Date.now())})`);
+    // Per-mission reasons, most valuable first, so "why does X not go?" is answered in the status bar
+    smartWhyText = why
+      .sort((a, b) => missionPriority(b.m, credits, scene) - missionPriority(a.m, credits, scene))
+      .slice(0, 5)
+      .map(({ m, reason }) => `${m.caption.slice(0, 28)}: ${reason}`)
+      .join(' | ');
+    if (smartWhyText) activityNote('Autopiloot – waarom niet', `${smartWhyText} (${formatClock(Date.now())})`);
     return sent;
   }
 
