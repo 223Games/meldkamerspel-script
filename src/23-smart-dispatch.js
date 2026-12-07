@@ -311,9 +311,11 @@
   /**
    * A mission that only asks for police and/or ambulance units (no fire at all) while fewer are free than it needs:
    * alarming it would just tie up the few crews there are. Mixed missions with fire are not skipped, the fire part is
-   * worth sending. `free` = { police_cars, ambulances }. Pure.
+   * worth sending. A mission that already has vehicles there (`onScene` > 0) is never skipped: its crews are waiting
+   * for exactly this last unit, so it is the best use of a scarce one. `free` = { police_cars, ambulances }. Pure.
    */
-  function isUnstaffedPoliceMission(mission, types, free) {
+  function isUnstaffedPoliceMission(mission, types, free, onScene = 0) {
+    if (onScene > 0) return false;
     const needs = missionNeeds(mission, types);
     const kinds = Object.keys(needs);
     const freeOf = (k) => (typeof free === 'number' ? (k === 'police_cars' ? free : Infinity) : free?.[k] || 0);
@@ -352,7 +354,7 @@
         return true;
       })
       .filter((m) => {
-        const skip = setting('skipUnstaffedPolice') && isUnstaffedPoliceMission(m, types, freeCrews);
+        const skip = setting('skipUnstaffedPolice') && isUnstaffedPoliceMission(m, types, freeCrews, scene[m.id] || 0);
         if (skip) {
           skippedPolice += 1;
           note(m, `politie/ambu te weinig vrij (${freeCrews.police_cars || 0} POL, ${freeCrews.ambulances || 0} AMB)`);
