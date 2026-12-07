@@ -430,18 +430,21 @@
   /** Restarts 3 days of recruitment at stations whose recruitment ended while they still lack crew. */
   async function autoHire() {
     const [buildings, vehicles] = await Promise.all([fetchJson('/api/buildings', { fresh: true }), fetchJson('/api/vehicles')]);
-    const stations = buildings.filter((b) => b.building_type === BUILDING.FIRE && !b.hiring_phase);
+    const stations = buildings.filter((b) => STAFFED_BUILDINGS.includes(b.building_type) && !b.hiring_phase);
     if (!stations.length) return;
-    const typeInfo = await loadVehicleTypeInfo(stations[0].id);
+    const fireStation = stations.find((s) => s.building_type === BUILDING.FIRE) || stations[0];
+    const typeInfo = await loadVehicleTypeInfo(fireStation.id).catch(() => ({}));
     const started = [];
     for (const s of stations) {
       const crewNeeded = vehicles
         .filter((v) => v.building_id === s.id)
-        .reduce((n, v) => n + (v.max_personnel_override || typeInfo[v.vehicle_type]?.maxCrew || 0), 0);
-      if (s.personal_count >= Math.max(MIN_STATION_PERSONNEL, crewNeeded)) continue;
+        .reduce((n, v) => n + (v.max_personnel_override || typeInfo[v.vehicle_type]?.maxCrew || CREW_PER_VEHICLE[s.building_type] || 0), 0);
+      // Fire posts keep a minimum of 10 for the game; police and ambulance only need a crew for each vehicle
+      const wanted = s.building_type === BUILDING.FIRE ? Math.max(MIN_STATION_PERSONNEL, crewNeeded) : crewNeeded;
+      if (s.personal_count >= wanted) continue;
       if (await startHiring(s.id, 3)) started.push(`${s.caption.trim().replace(`${CONFIG.vru.prefix} `, '')} (${s.personal_count}/${crewNeeded})`);
     }
-    if (started.length) showToast(`👥 Werving gestart (3 dagen): ${started.map(escapeHtml).join(', ')}`);
+    if (started.length) showToast(`👥 Werving gestart (3 dagen, alle posten): ${started.map(escapeHtml).join(', ')}`);
   }
 
   /** Background loop on the main page: map, stuck-vehicle warnings, report snapshots, automations. */

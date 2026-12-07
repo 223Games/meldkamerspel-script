@@ -176,7 +176,7 @@
       try {
         const [tasks, buildings] = await Promise.all([loadTasks(), fetchJson('/api/buildings')]);
         const claimable = tasks.filter((t) => t.claimable).length;
-        const notHiring = buildings.filter((b) => b.building_type === BUILDING.FIRE && !b.hiring_phase).length;
+        const notHiring = buildings.filter((b) => STAFFED_BUILDINGS.includes(b.building_type) && !b.hiring_phase).length;
         const total = claimable + notHiring;
         badge.textContent = total;
         badge.style.display = total ? 'inline-block' : 'none';
@@ -218,7 +218,7 @@
           section('🔁 Dooralarmeren 2.0: vastgelopen meldingen', await renderSmartDispatch(buildings, vehicles), (c) => ({ act: c.querySelectorAll('[data-mks-recall]').length })),
           section('🧯 Meldingen blijven open? Stap voor stap', renderStuckGuide(buildings, vehicles), () => ({ act: stuckGuide(buildings, vehicles, readWaiting()).filter((st) => !st.ok).length })),
           section('⚠️ Personeelstekorten', renderStaffing(buildings, vehicles), () => ({ act: staffingStatus(buildings, vehicles).filter((r) => r.short).length })),
-          section('👥 Werving', renderHiring(fireStations), (c) => ({ act: buttons(c, (t) => /^\d+ dagen werven$/.test(t)).length })),
+          section('👥 Werving (brandweer, politie, ambulance)', renderHiring(buildings.filter((b) => STAFFED_BUILDINGS.includes(b.building_type))), (c) => ({ act: buttons(c, (t) => /^\d+ dagen werven$/.test(t)).length })),
           section('🧭 Ontwikkelplan: politie, ambulance & brandweer', merged([['🏁 Eén stappenplan: ambulance, politie & brandweer (meeste opbrengst per credit eerst)', await renderPlan(balance, expansionSteps(expansionStatus(fireStations, buildings), buildings, vehicles, balance, readWaiting()))], ['Details politie, ambulance & ME (kosten, volgorde per soort)', renderExpansion(fireStations, buildings, balance, vehicles, readWaiting())]]), (c) => ({
             act: c.querySelectorAll('[data-mks-step="now"]').length,
             opt: c.querySelectorAll('[data-mks-step="later"]').length,
@@ -481,37 +481,48 @@
       return wrap;
     }
 
-    /* ---- Hiring ---- */
-    function renderHiring(stations) {
+    /* ---- Hiring: fire, police and ambulance posts in one list ---- */
+    function renderHiring(posts) {
       const wrap = el('');
-      const notHiring = stations.filter((b) => !b.hiring_phase);
-      const hiring = stations.filter((b) => b.hiring_phase);
-      const hire = (b) => () =>
-        startHiring(b.id);
-
-      if (notHiring.length > 1) {
-        const all = actionButton(`Alle ${notHiring.length} posten ${CONFIG.vru.autoHireDays || 3} dagen laten werven`, async () => {
-          for (const b of notHiring) await hire(b)();
-          setTimeout(render, 500);
-        });
+      const days = CONFIG.vru.autoHireDays || 3;
+      const KINDS = [
+        ['🚒 Brandweer', [BUILDING.FIRE, BUILDING.FIRE_SMALL]],
+        ['🚓 Politie', [BUILDING.POLICE_STATION, BUILDING.POLICE_SMALL, BUILDING.POLICE_HQ]],
+        ['🚑 Ambulance', [BUILDING.AMBULANCE_STATION, BUILDING.AMBULANCE_POST]],
+      ];
+      const sorted = [...posts].sort((a, b) => a.caption.trim().localeCompare(b.caption.trim()));
+      const notHiring = sorted.filter((b) => !b.hiring_phase);
+      const hiring = sorted.filter((b) => b.hiring_phase);
+      const hireAll = (list) => async () => {
+        for (const b of list) await startHiring(b.id, days);
+        setTimeout(render, 500);
+      };
+      if (notHiring.length) {
+        const all = actionButton(`Alle ${notHiring.length} posten (brandweer, politie, ambulance) ${days} dagen laten werven`, hireAll(notHiring));
         all.style.marginBottom = '6px';
         wrap.append(all);
       }
-      notHiring.forEach((b) => {
-        const row = el(`<span>${escapeHtml(b.caption.trim())} <small class="text-muted">(${b.personal_count} personeel)</small></span>`);
-        row.style.cssText = 'display:flex;justify-content:space-between;margin-bottom:3px';
-        row.append(actionButton(`${CONFIG.vru.autoHireDays || 3} dagen werven`, hire(b)));
-        wrap.append(row);
+      KINDS.forEach(([label, types]) => {
+        const mine = notHiring.filter((b) => types.includes(b.building_type));
+        const busy = hiring.filter((b) => types.includes(b.building_type));
+        const total = sorted.filter((b) => types.includes(b.building_type)).length;
+        if (!total) return;
+        wrap.append(el(`<div style="margin-top:6px"><b>${label}</b> <small class="text-muted">${total} posten · ${busy.length} werven al</small></div>`));
+        if (mine.length > 1) {
+          const kindAll = actionButton(`Alle ${mine.length} ${days} dagen werven`, hireAll(mine));
+          kindAll.style.margin = '2px 0 4px';
+          wrap.append(kindAll);
+        }
+        mine.forEach((b) => {
+          const row = el(`<span>${escapeHtml(b.caption.trim())} <small class="text-muted">(${b.personal_count} personeel)</small></span>`);
+          row.style.cssText = 'display:flex;justify-content:space-between;margin-bottom:3px';
+          row.append(actionButton(`${days} dagen werven`, async () => startHiring(b.id, days)));
+          wrap.append(row);
+        });
+        if (busy.length)
+          wrap.append(el(`<small class="text-muted">Werft al: ${busy.map((b) => `${escapeHtml(b.caption.trim().replace(`${CONFIG.vru.prefix} `, ''))} (${b.hiring_phase}d)`).join(', ')}</small>`));
       });
-      if (hiring.length)
-        wrap.append(
-          el(
-            `<small class="text-muted">Werft al: ${hiring
-              .map((b) => `${escapeHtml(b.caption.trim().replace(`${CONFIG.vru.prefix} `, ''))} (${b.hiring_phase}d)`)
-              .join(', ')}</small>`
-          )
-        );
-      if (!stations.length) wrap.append(el('<em>Geen brandweerposten.</em>'));
+      if (!sorted.length) wrap.append(el('<em>Geen posten gevonden.</em>'));
       return wrap;
     }
 
