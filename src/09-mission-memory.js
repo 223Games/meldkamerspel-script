@@ -30,6 +30,8 @@
     hazmat_vehicles: 'gwgefahrgut',
     gwmess: 'gwmesstechnik',
     mobile_air_vehicles: 'gwa',
+    police_cars: 'fustw', // Politie Noodhulp
+    ambulances: 'rtw', // Ambulance
   };
   const CATEGORY_LABELS = {
     firetrucks: 'TS',
@@ -176,18 +178,28 @@
     return data;
   }
 
-  /** Fire-only mission types available with your station count, cached 24 h. */
+  /** Mission types (fire, police, ambulance) that depend only on station counts, cached 24 h. */
   async function loadFireMissionTypes() {
-    const cached = memRead('mks_mem_firetypes_v1', null);
+    const cached = memRead('mks_mem_firetypes_v2', null);
     if (cached && Date.now() - cached.ts < 24 * 3600e3) return cached.data;
     const types = await loadMissionCatalog();
     const data = types
       .filter((t) => {
         const p = t.prerequisites || {};
-        return p.fire_stations && !p.main_building && p.fire_stations < 100 && Object.keys(p).every((k) => ['main_building', 'fire_stations'].includes(k));
+        const known = ['main_building', 'fire_stations', 'police_stations', 'rescue_stations'];
+        return (p.fire_stations || p.police_stations || p.rescue_stations) && !p.main_building && (p.fire_stations || 0) < 100 && Object.keys(p).every((k) => known.includes(k));
       })
-      .map((t) => ({ id: String(t.id), name: t.name, stations: t.prerequisites.fire_stations, credits: t.average_credits || 0, r: t.requirements || {}, c: t.chances || {} }));
-    memWrite('mks_mem_firetypes_v1', { ts: Date.now(), data });
+      .map((t) => ({
+        id: String(t.id),
+        name: t.name,
+        stations: t.prerequisites.fire_stations || 0,
+        police: t.prerequisites.police_stations || 0,
+        rescue: t.prerequisites.rescue_stations || 0,
+        credits: t.average_credits || 0,
+        r: t.requirements || {},
+        c: t.chances || {},
+      }));
+    memWrite('mks_mem_firetypes_v2', { ts: Date.now(), data });
     return data;
   }
 
@@ -207,6 +219,17 @@
     { caption: '22. Alleen OvD', color: '757575', v: { elw: 1 } },
     { caption: '23. Alleen WT/SL', color: '00838f', v: { gwl2wasser: 1 } },
     { caption: '24. Grote wateroverlast (2 TS, pomp 6000)', color: '0277bd', v: { fire: 2, water_damage_pump_value: 6000 } },
+    // Police and ambulance (category 4 = Politie, 3 = Ambulance in the AAO form)
+    { caption: '30. 1 Noodhulp', color: '1565c0', cat: 4, v: { fustw: 1 } },
+    { caption: '31. 2 Noodhulp', color: '0d47a1', cat: 4, v: { fustw: 2 } },
+    { caption: '32. 4 Noodhulp + OvD-P', color: '311b92', cat: 4, v: { fustw: 4, ovd_p: 1 } },
+    { caption: '33. 1 Ambulance', color: 'e53935', cat: 3, v: { rtw: 1 } },
+    { caption: '34. 2 Ambulances', color: 'c62828', cat: 3, v: { rtw: 2 } },
+    { caption: '35. 3 Ambulances', color: 'b71c1c', cat: 3, v: { rtw: 3 } },
+    { caption: '36. TS + Noodhulp', color: '43a047', v: { fire: 1, fustw: 1 } },
+    { caption: '37. 2 TS + OvD + Noodhulp', color: 'e53935', v: { fire: 2, elw: 1, fustw: 1 } },
+    { caption: '38. 2 TS + Noodhulp + Ambulance', color: 'f9a825', v: { fire: 2, fustw: 1, rtw: 1 } },
+    { caption: '39. Beknelling (2 TS, HV, OvD, Noodhulp, Ambulance)', color: '1e88e5', v: { fire: 2, rw: 1, elw: 1, fustw: 1, rtw: 1 } },
   ];
 
   /** Creates one AAO through the game's own "new" form (all defaults kept, only our fields changed). */
@@ -221,6 +244,7 @@
       if (/\[(reset|automatic_text_color)\]/.test(c.name)) fd.set(c.name, '1');
     });
     fd.set('aao[caption]', def.caption);
+    if (def.cat && form.querySelector('[name="aao[category_id]"]')) fd.set('aao[category_id]', String(def.cat));
     const colorField = form.querySelector('[name="aao[color]"]');
     if (colorField) fd.set('aao[color]', def.color); // without '#'
     const unknown = [];
@@ -270,11 +294,13 @@
       try {
         const [fireTypes, aaos, buildings] = await Promise.all([loadFireMissionTypes(), loadAaoDefinitions(), fetchJson('/api/buildings')]);
         const stationCount = buildings.filter((b) => b.building_type === BUILDING.FIRE).length;
+        const policeCount = buildings.filter((b) => [BUILDING.POLICE_STATION, BUILDING.POLICE_SMALL, BUILDING.POLICE_HQ].includes(b.building_type)).length;
+        const rescueCount = buildings.filter((b) => [BUILDING.AMBULANCE_STATION, BUILDING.AMBULANCE_POST].includes(b.building_type)).length;
         const reqCache = Object.fromEntries(fireTypes.map((t) => [t.id, { r: t.r, c: t.c }]));
         const memory = memoryTypesMerged(); // all synced devices
 
         const rows = fireTypes
-          .filter((t) => t.stations <= stationCount)
+          .filter((t) => t.stations <= stationCount && (t.police || 0) <= policeCount && (t.rescue || 0) <= rescueCount)
           .map((t) => {
             const est = estimateMinimum(t.id, reqCache);
             const best = pickAao(est.min, aaos);
