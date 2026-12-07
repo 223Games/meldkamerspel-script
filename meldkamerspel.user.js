@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.64.1
+// @version      7.65.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -7332,6 +7332,12 @@ ${rows
   /* cannot be completed, so another mission can finish                   */
   /* ------------------------------------------------------------------ */
 
+  /**
+   * A vehicle that never got any crew has `assigned_personnel_count: null` in /api/vehicles (typically a just bought
+   * one). The game lists it as free, but refuses to alarm it ("Er is iets fout gegaan"), so it must not count as free.
+   */
+  const isStaffed = (vehicle) => vehicle.assigned_personnel_count !== null;
+
   // Vehicle label (VEHICLE_LABELS) -> dispatch category, for vehicles whose type has no typeIds in DISPATCH_CATEGORIES
   const CATEGORY_BY_LABEL = {
     TS: 'firetrucks', TST: 'firetrucks', NB: 'brush_trucks', AL: 'platform_trucks', HOvD: 'mobile_command_vehicles',
@@ -7419,7 +7425,7 @@ ${rows
     // Categories you own nothing of cannot be fixed by moving vehicles: ignore them (a missing Voorlichter you never bought)
     const owned = new Set(vehicles.flatMap((v) => vehicleCategories(v)));
     const free = {};
-    vehicles.filter((v) => FREE_FMS.has(v.fms_real) && usable(v)).forEach((v) => vehicleCategories(v).forEach((k) => (free[k] = (free[k] || 0) + 1)));
+    vehicles.filter((v) => FREE_FMS.has(v.fms_real) && isStaffed(v) && usable(v)).forEach((v) => vehicleCategories(v).forEach((k) => (free[k] = (free[k] || 0) + 1)));
     // missionId -> category -> count, split into vehicles on the way (status 3) and on scene (status 4)
     const onWay = {};
     const onScene = {};
@@ -7593,9 +7599,13 @@ ${rows
       Object.entries(learned).forEach(([k, n]) => DISPATCH_CATEGORIES[k] && (needed[k] = Math.max(needed[k] || 0, n)));
     }
     if (!Object.keys(needed).some((k) => needed[k] > 0)) return 'nothing';
+    const allVehicles = await fetchJson('/api/vehicles');
+    // Vehicles without any crew are listed as free but cannot drive: take them out of the choice
+    const unstaffed = new Set(allVehicles.filter((v) => !isStaffed(v)).map((v) => String(v.id)));
+    doc.querySelectorAll('tr.vehicle_select_table_tr').forEach((row) => unstaffed.has(String(row.querySelector('.vehicle_checkbox')?.value)) && row.remove());
     let { selected, short } = selectVehicles(doc, needed);
     // Kinds you own none of (e.g. a Voorlichter you never bought) can never be supplied: do not wait for them
-    const ownedKinds = new Set((await fetchJson('/api/vehicles')).flatMap((v) => vehicleCategories(v)));
+    const ownedKinds = new Set(allVehicles.flatMap((v) => vehicleCategories(v)));
     Object.keys(short).forEach((k) => ownedKinds.has(k) || delete short[k]);
     let partial = Object.keys(short).length > 0;
     smartShortReason.set(missionId, Object.keys(short));
@@ -7667,7 +7677,7 @@ ${rows
     });
     const freeCrews = {};
     vehicles
-      .filter((v) => FREE_FMS.has(v.fms_real))
+      .filter((v) => FREE_FMS.has(v.fms_real) && isStaffed(v))
       .forEach((v) => ['police_cars', 'ambulances'].forEach((k) => vehicleCategories(v).includes(k) && (freeCrews[k] = (freeCrews[k] || 0) + 1)));
     let skippedPolice = 0;
     // Why a mission is NOT being alarmed, for the status bar (top missions by priority only)
@@ -7694,7 +7704,7 @@ ${rows
     // A kind is only held back for other missions when it is SCARCE: more open missions want it than there are free
     // vehicles of it (plenty of TS free → never held back; the last free AL → kept for whoever needs it most)
     const freeNow = {};
-    vehicles.filter((v) => FREE_FMS.has(v.fms_real)).forEach((v) => vehicleCategories(v).forEach((k) => (freeNow[k] = (freeNow[k] || 0) + 1)));
+    vehicles.filter((v) => FREE_FMS.has(v.fms_real) && isStaffed(v)).forEach((v) => vehicleCategories(v).forEach((k) => (freeNow[k] = (freeNow[k] || 0) + 1)));
     const demand = {};
     missions
       .filter((o) => o.state !== 'green')
@@ -7723,6 +7733,8 @@ ${rows
       .slice(0, 3)
       .map(([k, n]) => `${DISPATCH_CATEGORIES[k]?.label || k}×${n}`);
     activityNote('Autopiloot', `${missions.filter((m) => m.state !== 'green').length} open · ${tried} geprobeerd · ${sent} gealarmeerd${lastSent ? ` (${lastSent})` : ''}${skippedPolice ? ` · ${skippedPolice} politie/ambu overgeslagen (te weinig vrij)` : ''}${top.length ? ` · tekort: ${top.join(', ')}` : ''} (${formatClock(Date.now())})`);
+    const crewless = vehicles.filter((v) => FREE_FMS.has(v.fms_real) && !isStaffed(v));
+    if (crewless.length) activityNote('Zonder bemanning', `${crewless.length} vrije voertuigen hebben geen personeel en kunnen niet rijden: ${crewless.slice(0, 6).map((v) => v.caption).join(', ')}${crewless.length > 6 ? '…' : ''} (${formatClock(Date.now())})`);
     // Per-mission reasons, most valuable first, so "why does X not go?" is answered in the status bar
     smartWhyText = why
       .sort((a, b) => missionPriority(b.m, credits, scene) - missionPriority(a.m, credits, scene))

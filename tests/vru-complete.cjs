@@ -181,7 +181,17 @@ const abMissions = [{ id: '7', state: 'yellow', typeId: '1', missing: { missing:
 const abSeen = new Map();
 const abFirst = w.__mks.planAbandon({ missions: abMissions, vehicles: abVeh, types: {}, seen: abSeen });
 const abSecond = w.__mks.planAbandon({ missions: abMissions, vehicles: abVeh, types: {}, seen: abSeen });
+const crewVeh = [
+  { id: 1, caption: 'POL 1', vehicle_type: 22, fms_real: 2, building_id: 1, assigned_personnel_count: null },
+  { id: 2, caption: 'POL 2', vehicle_type: 22, fms_real: 4, target_id: 8, building_id: 1, assigned_personnel_count: 2 },
+  { id: 3, caption: 'BRW TS', vehicle_type: 17, fms_real: 4, target_id: 8, building_id: 1, assigned_personnel_count: 6 },
+];
+const crewPlan = w.__mks.planRecalls({
+  missions: [{ id: '9', caption: 'Poldermelding', typeId: '1', state: 'red', missing: { missing: { police_cars: 1 }, unknown: [] } }, { id: '8', caption: 'Andere', typeId: '1', state: 'yellow', missing: { missing: { firetrucks: 1 }, unknown: [] } }],
+  vehicles: crewVeh, enabledBuildings: new Set([1]), types: {}, credits: {},
+});
 const checks = {
+  crewlessNotFree: crewPlan.length === 1 && crewPlan[0].target.id === '9' && crewPlan[0].vehicles[0].id === 2,
   abandonImpossible: abFirst.length === 0 && abSecond.length === 1 && abSecond[0].vehicles.length === 4 && w.__mks.planAbandon({ missions: abMissions, vehicles: abVeh, types: {}, seen: abSeen, patientMissions: new Set(['7']) })[0].vehicles.length === 3,
   policeSkip: w.__mks.isUnstaffedPoliceMission(polOnly, {}, { police_cars: 1 }) === true && w.__mks.isUnstaffedPoliceMission(polOnly, {}, { police_cars: 2 }) === false && w.__mks.isUnstaffedPoliceMission(polFire, {}, {}) === false && w.__mks.isUnstaffedPoliceMission(polOnly, {}, { police_cars: 0 }, 5) === false && w.__mks.isUnstaffedPoliceMission({ ...polOnly, missing: { missing: { ambulances: 1 }, unknown: [] } }, {}, { ambulances: 0 }) === true,
   hopelessMission: hp.length === 1 && hp[0].target.id === '2' && hp[0].vehicles.length === 1 && hp[0].vehicles[0].fromId === '1',
