@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.65.0
+// @version      7.65.1
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -7660,7 +7660,7 @@ ${rows
     return kinds.length > 0 && kinds.every((k) => k === 'police_cars' || k === 'ambulances') && kinds.some((k) => needs[k] > freeOf(k));
   }
 
-  async function autoAlarmRound(missions, credits, maxTries = 20, vehicles = [], types = {}) {
+  async function autoAlarmRound(missions, credits, maxTries = 50, vehicles = [], types = {}) {
     const scene = sceneCounts(vehicles);
     if (!setting('autoAlarm')) return 0;
     const openIds = new Set(
@@ -7804,7 +7804,7 @@ ${rows
         }
       }
       // After the recalls: alarm everything that can be completed, best-paying first
-      await autoAlarmRound(missionRows, credits, 20, vehicles, types);
+      await autoAlarmRound(missionRows, credits, 50, vehicles, types);
     } catch (e) {
       log('smart dispatch', e);
     } finally {
