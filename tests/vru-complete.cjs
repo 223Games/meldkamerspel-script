@@ -196,7 +196,10 @@ const stVru = { id: 2, caption: 'BRW 09-04 B', latitude: 52.1, longitude: 5.1, e
 const woHomeFree = w.__mks.specialistHome(woSp, [stWith, stVru], []);
 const woHomePaid = w.__mks.specialistHome(woSp, [{ ...stWith, extensions: [] }, stVru], []);
 const woReady = w.__mks.specialistReadiness({ ownedAt: [], allowed: true, shop: { price: 10000, minCrew: 4 }, education: 'Duiker', trained: 1, home: woHomePaid });
+const nbPlain = w.__mks.specialistHome({ name: 'NB (natuurbrandvoertuig, spelcode "brush")', shop: { typeId: 12 } }, [stVru], []);
+const nbSpecial = w.__mks.specialistHome({ name: 'DB-Handcrew', shop: { typeId: 999 } }, [stVru], []);
 const checks = {
+  nbExtension: !nbPlain.extension && nbSpecial.extension?.price === 100000,
   woExtension: woHomeFree.station.id === 1 && woHomeFree.extension === null && woHomePaid.extension?.price === 400000 && woReady.ready === false && woReady.totalCost === 410000 && woReady.steps.length === 2,
   crewlessNotFree: crewPlan.length === 1 && crewPlan[0].target.id === '9' && crewPlan[0].vehicles[0].id === 2,
   abandonImpossible: abFirst.length === 0 && abSecond.length === 1 && abSecond[0].vehicles.length === 4 && w.__mks.planAbandon({ missions: abMissions, vehicles: abVeh, types: {}, seen: abSeen, patientMissions: new Set(['7']) })[0].vehicles.length === 3,

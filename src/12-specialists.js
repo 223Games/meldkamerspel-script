@@ -66,7 +66,10 @@
    * 3. no locations yet: the station with trained people, else none.
    */
   // Station extensions the vehicle shop needs but the development plan does not track (verified live Dec 2026)
-  const STATION_EXTENSIONS = [{ typeId: 6, name: 'Waterongevallenbestrijding', price: 400000, match: /waterongeval|duik|\bWO\b/i, vehicleTypeIds: [33] }];
+  const STATION_EXTENSIONS = [{ typeId: 6, name: 'Waterongevallenbestrijding', price: 400000, match: /waterongeval|duik|\bWO\b/i, vehicleTypeIds: [33] },
+    // Not the plain NB / TST-NB engines (those need no extension), only the nature-fire specials
+    { typeId: 15, name: 'Natuurbrandbestrijding', price: 100000, match: /handcrew|DA-LA-NB|VW-NB|\bNBH\b/i, vehicleTypeIds: [] },
+  ];
 
   /**
    * Home for a specialist, taking the extension into account: a post that already HAS the extension costs nothing
