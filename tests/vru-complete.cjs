@@ -2,7 +2,7 @@
 const { JSDOM } = require('jsdom');
 const path = require('path');
 const code = require('fs').readFileSync(path.join(__dirname, '..', 'meldkamerspel.user.js'), 'utf8');
-const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, vehicleCategories, pickPrisonerLinks, isEscalated, missionValue, planFireRenames, learnSuffixes, missionPriority, sceneCounts, applyUrgency, initActivityBar, trackedInterval, activityNote, activityTasks, isUnstaffedPoliceMission, planAbandon, hopelessMissionIds };\n})();');
+const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, vehicleCategories, pickPrisonerLinks, isEscalated, missionValue, planFireRenames, learnSuffixes, missionPriority, sceneCounts, applyUrgency, initActivityBar, trackedInterval, activityNote, activityTasks, isUnstaffedPoliceMission, planAbandon, hopelessMissionIds, specialistHome, specialistReadiness, expansionSteps };\n})();');
 if (body === code) throw new Error('footer not found');
 const w = new JSDOM('<div id="mission_list"></div>', { url: 'https://www.meldkamerspel.com/', runScripts: 'outside-only' }).window;
 Object.assign(w, { GM_getValue: (k, d) => d, GM_setValue: () => {}, GM_registerMenuCommand: () => {}, GM_xmlhttpRequest: () => {}, unsafeWindow: w });
@@ -190,7 +190,14 @@ const crewPlan = w.__mks.planRecalls({
   missions: [{ id: '9', caption: 'Poldermelding', typeId: '1', state: 'red', missing: { missing: { police_cars: 1 }, unknown: [] } }, { id: '8', caption: 'Andere', typeId: '1', state: 'yellow', missing: { missing: { firetrucks: 1 }, unknown: [] } }],
   vehicles: crewVeh, enabledBuildings: new Set([1]), types: {}, credits: {},
 });
+const woSp = { name: 'Waterongevallenvoertuig', shop: { typeId: 33 } };
+const stWith = { id: 1, caption: 'BRW 09-01 A', latitude: 52, longitude: 5, extensions: [{ type_id: 6 }] };
+const stVru = { id: 2, caption: 'BRW 09-04 B', latitude: 52.1, longitude: 5.1, extensions: [] };
+const woHomeFree = w.__mks.specialistHome(woSp, [stWith, stVru], []);
+const woHomePaid = w.__mks.specialistHome(woSp, [{ ...stWith, extensions: [] }, stVru], []);
+const woReady = w.__mks.specialistReadiness({ ownedAt: [], allowed: true, shop: { price: 10000, minCrew: 4 }, education: 'Duiker', trained: 1, home: woHomePaid });
 const checks = {
+  woExtension: woHomeFree.station.id === 1 && woHomeFree.extension === null && woHomePaid.extension?.price === 400000 && woReady.ready === false && woReady.totalCost === 410000 && woReady.steps.length === 2,
   crewlessNotFree: crewPlan.length === 1 && crewPlan[0].target.id === '9' && crewPlan[0].vehicles[0].id === 2,
   abandonImpossible: abFirst.length === 0 && abSecond.length === 1 && abSecond[0].vehicles.length === 4 && w.__mks.planAbandon({ missions: abMissions, vehicles: abVeh, types: {}, seen: abSeen, patientMissions: new Set(['7']) })[0].vehicles.length === 3,
   policeSkip: w.__mks.isUnstaffedPoliceMission(polOnly, {}, { police_cars: 1 }) === true && w.__mks.isUnstaffedPoliceMission(polOnly, {}, { police_cars: 2 }) === false && w.__mks.isUnstaffedPoliceMission(polFire, {}, {}) === false && w.__mks.isUnstaffedPoliceMission(polOnly, {}, { police_cars: 0 }, 5) === false && w.__mks.isUnstaffedPoliceMission({ ...polOnly, missing: { missing: { ambulances: 1 }, unknown: [] } }, {}, { ambulances: 0 }) === true,

@@ -65,7 +65,29 @@
    *    preferring stations that already have people with the needed education;
    * 3. no locations yet: the station with trained people, else none.
    */
-  function specialistHome({ name, at = [], education, shop }, stations, stationRows) {
+  // Station extensions the vehicle shop needs but the development plan does not track (verified live Dec 2026)
+  const STATION_EXTENSIONS = [{ typeId: 6, name: 'Waterongevallenbestrijding', price: 400000, match: /waterongeval|duik|\bWO\b/i, vehicleTypeIds: [33] }];
+
+  /**
+   * Home for a specialist, taking the extension into account: a post that already HAS the extension costs nothing
+   * (preferred over a VRU post that still has to pay for it); otherwise the home keeps the extension price.
+   */
+  function specialistHome(sp, stations, stationRows) {
+    const base = specialistHomeBase(sp, stations, stationRows);
+    const ext = base.extension || STATION_EXTENSIONS.find((e) => e.match.test(sp.name) || (sp.shop?.typeId != null && e.vehicleTypeIds.includes(sp.shop.typeId))) || null;
+    if (!ext) return base;
+    const has = (st) => (st.extensions || []).some((e) => e.type_id === ext.typeId);
+    if (base.station && has(base.station)) return { ...base, extension: null };
+    const ready = stations.filter(has);
+    if (ready.length) {
+      const from = base.station || ready[0];
+      const pick = [...ready].sort((a, b) => distanceKm(from, a) - distanceKm(from, b))[0];
+      return { station: pick, vru: false, extension: null, why: `${pick.caption.trim().replace(`${CONFIG.vru.prefix} `, '')} heeft de uitbreiding ${ext.name} al (bespaart ${formatCredits(ext.price)})` };
+    }
+    return { ...base, extension: ext };
+  }
+
+  function specialistHomeBase({ name, at = [], education, shop }, stations, stationRows) {
     const centre = at.length
       ? { latitude: at.reduce((n, p) => n + p.lat, 0) / at.length, longitude: at.reduce((n, p) => n + p.lng, 0) / at.length }
       : null;
@@ -187,6 +209,7 @@
       sp.home = specialistHome(sp, stations, data.stationRows);
       sp.allowed = !sp.shop?.minStations || sp.shop.minStations <= stations.length;
       sp.trained = trainedCount(data, sp.education);
+      Object.assign(sp, specialistReadiness(sp));
       const reg = register[sp.name] || { firstSeen: now };
       sp.isNew = now - reg.firstSeen < 3 * 86400e3;
       register[sp.name] = { ...reg, lastSeen: now, typeId: typeId ?? null, home: sp.home.station?.caption?.trim() || reg.home || null };
@@ -196,8 +219,30 @@
     } catch (e) {
       /* best-effort */
     }
-    // Most missed first, then most missions unlocked
-    return list.sort((a, b) => b.missions - a.missions || (b.unlocked || 0) - (a.unlocked || 0));
+    // What can be done now first (nothing blocks it), then most missed, then most missions unlocked
+    return list.sort((a, b) => Number(b.ready) - Number(a.ready) || b.missions - a.missions || (b.unlocked || 0) - (a.unlocked || 0));
+  }
+
+  /**
+   * Can this specialist be bought AND used now? Looks at everything that has to be in place: the post's extension
+   * (price), the education (trained people, at least the minimum crew), the post count the shop asks for, and the
+   * vehicle price itself. `steps` lists what comes first; `totalCost` adds up the credits of all of it. Pure.
+   */
+  function specialistReadiness(sp) {
+    const steps = [];
+    let totalCost = 0;
+    if (sp.ownedAt?.length && !(sp.education && !sp.trained)) return { ready: true, steps, totalCost };
+    if (!sp.allowed) steps.push(`pas vanaf ${sp.shop.minStations} posten`);
+    if (sp.home?.extension && !sp.ownedAt?.length) {
+      steps.push(`uitbreiding ${sp.home.extension.name} (${formatCredits(sp.home.extension.price)})`);
+      totalCost += sp.home.extension.price;
+    }
+    const crew = Math.max(1, sp.shop?.minCrew || 1);
+    if (sp.education && (sp.trained || 0) < crew) {
+      steps.push(`opleiding ${sp.education}: ${sp.trained || 0}/${crew} opgeleid`);
+    }
+    if (!sp.ownedAt?.length && sp.shop?.price) totalCost += sp.shop.price;
+    return { ready: steps.length === 0, steps, totalCost };
   }
 
   /** Every education the vehicle shop asks for: which vehicles need it, how many you own, how many people are trained. */
@@ -318,7 +363,8 @@
               }`
             );
           if (!sp.allowed) facts.push(`pas vanaf ${sp.shop.minStations} posten`);
-          if (sp.home.extension && !owned) facts.push(`eerst uitbreiding ${escapeHtml(sp.home.extension.name)} (${formatCredits(sp.home.extension.price)})`);
+          if (sp.steps?.length && !(owned && !untrained)) facts.push(`<span class="text-warning">⏳ eerst: ${sp.steps.map(escapeHtml).join(' → ')}</span>`);
+          if (sp.totalCost && !owned) facts.push(`totaal ± ${formatCredits(sp.totalCost)}`);
           const home = sp.home.station
             ? `🏠 <b>${short(sp.home.station.caption)}</b> <small class="text-muted">(${escapeHtml(sp.home.why)})</small>`
             : `🏠 <small class="text-muted">${escapeHtml(sp.home.why)}</small>`;
@@ -333,7 +379,8 @@
           }<br><small>${have} · ${facts.join(' · ')}</small><br><small>${home}</small></span>`;
           const right = document.createElement('span');
           right.style.whiteSpace = 'nowrap';
-          if (sp.home.station) {
+          // Nothing to buy yet while an extension, education or crew is still missing: only the building (for the extension)
+          if (sp.home.station && (sp.ready || sp.home.extension || owned)) {
             const a = document.createElement('a');
             a.href = '#';
             a.className = 'btn btn-xs btn-default';
