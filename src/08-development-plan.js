@@ -193,12 +193,14 @@
               return { s, qualified, freeSlot: s.used < s.level + 1 };
             })
             .filter((x) => x.qualified > 0 && (x.freeSlot || x.s.level < maxLevel(x.s.station)))
-            .sort((a, b) => Number(b.freeSlot) - Number(a.freeSlot) || b.qualified - a.qualified || a.s.level - b.s.level)[0];
+            // a post that already has the station extension (WO: 400.000) beats one that still has to buy it
+            .map((x) => ({ ...x, ext: stationExtensionNeeded(sp, x.s.station) }))
+            .sort((a, b) => Number(!!a.ext) - Number(!!b.ext) || Number(b.freeSlot) - Number(a.freeSlot) || b.qualified - a.qualified || a.s.level - b.s.level)[0];
           if (!best) return;
           const needsLevel = !best.freeSlot;
-          const cost = (needsLevel ? levelStepPrice(best.s.level) : 0) + priceOf(sp.typeId);
+          const cost = (needsLevel ? levelStepPrice(best.s.level) : 0) + priceOf(sp.typeId) + (best.ext?.price || 0);
           const value = 6 + sp.unlocked.length * 2.5; // each unlocked mission type adds value
-          candidates.push({ kind: 'specialist', s: best.s, sp, typeId: sp.typeId, label: sp.label, needsLevel, cost, value, qualified: best.qualified });
+          candidates.push({ kind: 'specialist', s: best.s, sp, typeId: sp.typeId, label: sp.label, needsLevel, cost, value: best.ext ? value * Math.min(1, 60000 / best.ext.price + 0.3) : value, qualified: best.qualified, ext: best.ext });
         });
 
       // 3. Station extensions that unlock new missions (own parking slot: no level needed)
@@ -455,7 +457,10 @@
       title = `${step.needsLevel ? '⬆️' : '🚒'} <b>${short(s.station.caption)}</b>: ${
         step.needsLevel ? `level ${step.fromLevel}→${step.fromLevel + 1} + ` : ''
       }${what}`;
-      detail = `${step.personnel.ok ? '👷 ' : '⚠️ '}${escapeHtml(step.personnel.text)}`;
+      detail = `${step.personnel.ok ? '👷 ' : '⚠️ '}${escapeHtml(step.personnel.text)}${
+        step.ext ? ` · 🧩 eerst uitbreiding <b>${escapeHtml(step.ext.name)}</b> (${formatCredits(step.ext.price)}) op deze post` : ''
+      }`;
+      if (step.ext) buttons.push(linkButton('Uitbreiding', open(`/buildings/${s.station.id}`), 'btn-warning'));
       if (step.needsLevel) buttons.push(linkButton('Uitbouwen', open(`/buildings/${s.station.id}/expand`)));
       buttons.push(linkButton('Winkel', open(`/buildings/${s.station.id}/vehicles/new`)));
       if (!step.personnel.ok) buttons.push(linkButton('Werving', open(`/buildings/${s.station.id}/hire`), 'btn-warning'));

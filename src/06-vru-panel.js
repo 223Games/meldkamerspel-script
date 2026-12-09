@@ -217,10 +217,9 @@
           section('📋 Taken', renderTasks(tasks), (c) => ({ act: buttons(c, (t) => t === 'Claim').length })),
           section('🔁 Dooralarmeren 2.0: vastgelopen meldingen', await renderSmartDispatch(buildings, vehicles), (c) => ({ act: c.querySelectorAll('[data-mks-recall]').length })),
           section('🧯 Meldingen blijven open? Stap voor stap', renderStuckGuide(buildings, vehicles), () => ({ act: stuckGuide(buildings, vehicles, readWaiting()).filter((st) => !st.ok).length })),
-          section('⚠️ Personeelstekorten', renderStaffing(buildings, vehicles), () => ({ act: staffingStatus(buildings, vehicles).filter((r) => r.short).length })),
           section('👥 Werving (brandweer, politie, ambulance)', renderHiring(buildings.filter((b) => STAFFED_BUILDINGS.includes(b.building_type))), (c) => ({ act: buttons(c, (t) => /^\d+ dagen werven$/.test(t)).length })),
-          section('🧭 Ontwikkelplan: politie, ambulance & brandweer', merged([['🏁 Eén stappenplan: ambulance, politie & brandweer (meeste opbrengst per credit eerst)', await renderPlan(balance, expansionSteps(expansionStatus(fireStations, buildings), buildings, vehicles, balance, readWaiting()))], ['Details politie, ambulance & ME (kosten, volgorde per soort)', renderExpansion(fireStations, buildings, balance, vehicles, readWaiting())]]), (c) => ({
-            act: c.querySelectorAll('[data-mks-step="now"]').length,
+          section('🧭 Wat nu? Brandweer, politie & ambulance: één budget', merged([['1️⃣ Eerst personeel: zonder bemanning rijdt een voertuig niet uit', renderStaffing(buildings, vehicles)], ['2️⃣ Daarna kopen: één stappenplan voor alles (meeste opbrengst per credit eerst, saldo wordt maar één keer uitgegeven)', await renderPlan(balance, expansionSteps(expansionStatus(fireStations, buildings), buildings, vehicles, balance, readWaiting()))], ['Details politie, ambulance & ME (kosten, volgorde per soort)', renderExpansion(fireStations, buildings, balance, vehicles, readWaiting())]]), (c) => ({
+            act: c.querySelectorAll('[data-mks-step="now"]').length + staffingStatus(buildings, vehicles).filter((r) => r.short).length,
             opt: c.querySelectorAll('[data-mks-step="later"]').length,
           })),
           section('🧑‍🚒 Specialisten & opleidingen', merged([['Ontdekt & thuiskazerne', await renderSpecialists()], ['Wachtrij voor de academie', await renderTraining()]]), (c) => ({

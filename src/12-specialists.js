@@ -71,6 +71,14 @@
     { typeId: 15, name: 'Natuurbrandbestrijding', price: 100000, match: /handcrew|DA-LA-NB|VW-NB|\bNBH\b/i, vehicleTypeIds: [] },
   ];
 
+  /** The station extension this specialist still needs at `station` (null when it has it, or needs none). */
+  function stationExtensionNeeded(sp, station) {
+    const name = sp.label || sp.name || sp.info?.name || '';
+    const ext = STATION_EXTENSIONS.find((e) => e.match.test(name) || (sp.typeId != null && e.vehicleTypeIds.includes(sp.typeId)));
+    if (!ext) return null;
+    return (station.extensions || []).some((e) => e.type_id === ext.typeId) ? null : ext;
+  }
+
   /**
    * Home for a specialist, taking the extension into account: a post that already HAS the extension costs nothing
    * (preferred over a VRU post that still has to pay for it); otherwise the home keeps the extension price.

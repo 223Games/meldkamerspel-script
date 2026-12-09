@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.68.1
+// @version      7.69.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -2759,10 +2759,9 @@
           section('📋 Taken', renderTasks(tasks), (c) => ({ act: buttons(c, (t) => t === 'Claim').length })),
           section('🔁 Dooralarmeren 2.0: vastgelopen meldingen', await renderSmartDispatch(buildings, vehicles), (c) => ({ act: c.querySelectorAll('[data-mks-recall]').length })),
           section('🧯 Meldingen blijven open? Stap voor stap', renderStuckGuide(buildings, vehicles), () => ({ act: stuckGuide(buildings, vehicles, readWaiting()).filter((st) => !st.ok).length })),
-          section('⚠️ Personeelstekorten', renderStaffing(buildings, vehicles), () => ({ act: staffingStatus(buildings, vehicles).filter((r) => r.short).length })),
           section('👥 Werving (brandweer, politie, ambulance)', renderHiring(buildings.filter((b) => STAFFED_BUILDINGS.includes(b.building_type))), (c) => ({ act: buttons(c, (t) => /^\d+ dagen werven$/.test(t)).length })),
-          section('🧭 Ontwikkelplan: politie, ambulance & brandweer', merged([['🏁 Eén stappenplan: ambulance, politie & brandweer (meeste opbrengst per credit eerst)', await renderPlan(balance, expansionSteps(expansionStatus(fireStations, buildings), buildings, vehicles, balance, readWaiting()))], ['Details politie, ambulance & ME (kosten, volgorde per soort)', renderExpansion(fireStations, buildings, balance, vehicles, readWaiting())]]), (c) => ({
-            act: c.querySelectorAll('[data-mks-step="now"]').length,
+          section('🧭 Wat nu? Brandweer, politie & ambulance: één budget', merged([['1️⃣ Eerst personeel: zonder bemanning rijdt een voertuig niet uit', renderStaffing(buildings, vehicles)], ['2️⃣ Daarna kopen: één stappenplan voor alles (meeste opbrengst per credit eerst, saldo wordt maar één keer uitgegeven)', await renderPlan(balance, expansionSteps(expansionStatus(fireStations, buildings), buildings, vehicles, balance, readWaiting()))], ['Details politie, ambulance & ME (kosten, volgorde per soort)', renderExpansion(fireStations, buildings, balance, vehicles, readWaiting())]]), (c) => ({
+            act: c.querySelectorAll('[data-mks-step="now"]').length + staffingStatus(buildings, vehicles).filter((r) => r.short).length,
             opt: c.querySelectorAll('[data-mks-step="later"]').length,
           })),
           section('🧑‍🚒 Specialisten & opleidingen', merged([['Ontdekt & thuiskazerne', await renderSpecialists()], ['Wachtrij voor de academie', await renderTraining()]]), (c) => ({
@@ -3861,12 +3860,14 @@
               return { s, qualified, freeSlot: s.used < s.level + 1 };
             })
             .filter((x) => x.qualified > 0 && (x.freeSlot || x.s.level < maxLevel(x.s.station)))
-            .sort((a, b) => Number(b.freeSlot) - Number(a.freeSlot) || b.qualified - a.qualified || a.s.level - b.s.level)[0];
+            // a post that already has the station extension (WO: 400.000) beats one that still has to buy it
+            .map((x) => ({ ...x, ext: stationExtensionNeeded(sp, x.s.station) }))
+            .sort((a, b) => Number(!!a.ext) - Number(!!b.ext) || Number(b.freeSlot) - Number(a.freeSlot) || b.qualified - a.qualified || a.s.level - b.s.level)[0];
           if (!best) return;
           const needsLevel = !best.freeSlot;
-          const cost = (needsLevel ? levelStepPrice(best.s.level) : 0) + priceOf(sp.typeId);
+          const cost = (needsLevel ? levelStepPrice(best.s.level) : 0) + priceOf(sp.typeId) + (best.ext?.price || 0);
           const value = 6 + sp.unlocked.length * 2.5; // each unlocked mission type adds value
-          candidates.push({ kind: 'specialist', s: best.s, sp, typeId: sp.typeId, label: sp.label, needsLevel, cost, value, qualified: best.qualified });
+          candidates.push({ kind: 'specialist', s: best.s, sp, typeId: sp.typeId, label: sp.label, needsLevel, cost, value: best.ext ? value * Math.min(1, 60000 / best.ext.price + 0.3) : value, qualified: best.qualified, ext: best.ext });
         });
 
       // 3. Station extensions that unlock new missions (own parking slot: no level needed)
@@ -4123,7 +4124,10 @@
       title = `${step.needsLevel ? '⬆️' : '🚒'} <b>${short(s.station.caption)}</b>: ${
         step.needsLevel ? `level ${step.fromLevel}→${step.fromLevel + 1} + ` : ''
       }${what}`;
-      detail = `${step.personnel.ok ? '👷 ' : '⚠️ '}${escapeHtml(step.personnel.text)}`;
+      detail = `${step.personnel.ok ? '👷 ' : '⚠️ '}${escapeHtml(step.personnel.text)}${
+        step.ext ? ` · 🧩 eerst uitbreiding <b>${escapeHtml(step.ext.name)}</b> (${formatCredits(step.ext.price)}) op deze post` : ''
+      }`;
+      if (step.ext) buttons.push(linkButton('Uitbreiding', open(`/buildings/${s.station.id}`), 'btn-warning'));
       if (step.needsLevel) buttons.push(linkButton('Uitbouwen', open(`/buildings/${s.station.id}/expand`)));
       buttons.push(linkButton('Winkel', open(`/buildings/${s.station.id}/vehicles/new`)));
       if (!step.personnel.ok) buttons.push(linkButton('Werving', open(`/buildings/${s.station.id}/hire`), 'btn-warning'));
@@ -5506,6 +5510,14 @@ ${rows
     // Not the plain NB / TST-NB engines (those need no extension), only the nature-fire specials
     { typeId: 15, name: 'Natuurbrandbestrijding', price: 100000, match: /handcrew|DA-LA-NB|VW-NB|\bNBH\b/i, vehicleTypeIds: [] },
   ];
+
+  /** The station extension this specialist still needs at `station` (null when it has it, or needs none). */
+  function stationExtensionNeeded(sp, station) {
+    const name = sp.label || sp.name || sp.info?.name || '';
+    const ext = STATION_EXTENSIONS.find((e) => e.match.test(name) || (sp.typeId != null && e.vehicleTypeIds.includes(sp.typeId)));
+    if (!ext) return null;
+    return (station.extensions || []).some((e) => e.type_id === ext.typeId) ? null : ext;
+  }
 
   /**
    * Home for a specialist, taking the extension into account: a post that already HAS the extension costs nothing
