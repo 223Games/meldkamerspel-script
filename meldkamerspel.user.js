@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.73.1
+// @version      7.74.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -4360,7 +4360,7 @@
         const cost = (needsLevel ? levelStepPrice(s.level) : 0) + priceOf(typeId) + extPrice;
         const baseValue = weightOf(label) / Math.sqrt(1 + (owned[label] || 0));
         const value = extPrice ? baseValue * Math.min(1, 60000 / extPrice + 0.3) : baseValue;
-        candidates.push({ kind: 'vehicle', s, suffix, typeId, label, needsLevel, cost, value, short: !!boost[label], ext: extPrice ? ext : null });
+        candidates.push({ kind: 'vehicle', s, suffix, typeId, label, needsLevel, cost, value, short: !!boost[label], ext: extPrice || ext?.pendingAt ? ext : null, waiting: !!ext?.pendingAt });
       });
 
       // 2. Specialist vehicles that unlock missions (AGS, AB, …), only where trained people are
@@ -4383,7 +4383,7 @@
           const needsLevel = !best.freeSlot;
           const cost = (needsLevel ? levelStepPrice(best.s.level) : 0) + priceOf(sp.typeId) + (best.ext?.price || 0);
           const value = 6 + sp.unlocked.length * 2.5; // each unlocked mission type adds value
-          candidates.push({ kind: 'specialist', s: best.s, sp, typeId: sp.typeId, label: sp.label, needsLevel, cost, value: best.ext ? value * Math.min(1, 60000 / best.ext.price + 0.3) : value, qualified: best.qualified, ext: best.ext });
+          candidates.push({ kind: 'specialist', s: best.s, sp, typeId: sp.typeId, label: sp.label, needsLevel, waiting: !!best.ext?.pendingAt, cost, value: best.ext ? value * Math.min(1, 60000 / best.ext.price + 0.3) : value, qualified: best.qualified, ext: best.ext });
         });
 
       // 3. Station extensions that unlock new missions (own parking slot: no level needed)
@@ -4648,7 +4648,7 @@
         step.needsLevel ? `level ${step.fromLevel}→${step.fromLevel + 1} + ` : ''
       }${what}`;
       detail = `${step.personnel.ok ? '👷 ' : '⚠️ '}${escapeHtml(step.personnel.text)}${
-        step.ext ? ` · 🧩 eerst uitbreiding <b>${escapeHtml(step.ext.name)}</b> (${formatCredits(step.ext.price)}) op deze post` : ''
+        step.ext?.pendingAt ? ` · ⏳ uitbreiding <b>${escapeHtml(step.ext.name)}</b> wordt nog gebouwd` : step.ext ? ` · 🧩 eerst uitbreiding <b>${escapeHtml(step.ext.name)}</b> (${formatCredits(step.ext.price)}) op deze post` : ''
       }`;
       if (step.ext) buttons.push(linkButton('Uitbreiding', open(`/buildings/${s.station.id}`), 'btn-warning'));
       if (step.needsLevel) buttons.push(linkButton('Uitbouwen', open(`/buildings/${s.station.id}/expand`)));
@@ -4685,7 +4685,7 @@
         const list = document.createElement('div');
         steps.forEach((step, i) => {
           cumulative += step.cost;
-          const canNow = step.cost <= remaining;
+          const canNow = !step.waiting && step.cost <= remaining; // a step waiting for a building in progress is never "kan nu"
           if (canNow) {
             remaining -= step.cost;
             nowSteps.push(i + 1);
@@ -6040,7 +6040,10 @@ ${rows
   function stationExtensionNeeded(sp, station) {
     const ext = extensionForVehicle(sp);
     if (!ext) return null;
-    return (station.extensions || []).some((e) => e.type_id === ext.typeId) ? null : ext;
+    const have = (station.extensions || []).find((e) => e.type_id === ext.typeId);
+    if (!have) return ext;
+    // Bought but still being built (`available: false`, ready at `available_at`): paid already, but not usable yet
+    return have.available === false ? { ...ext, price: 0, pendingAt: have.available_at || true } : null;
   }
 
   /**
@@ -7417,9 +7420,9 @@ ${rows
     { id: 'at', crew: 6, cat: 'police', hq: true, ownSlot: true, label: 'Arrestatieteam (AT-C, AT-M, AT-O)', re: /\bAT-[CMO]\b/i, price: 35000, ext: { typeId: 3, name: 'Arrestatieteam', price: 200000 }, education: 'Operator AT', demand: 40 },
     { id: 'ww', crew: 4, cat: 'police', hq: true, ownSlot: true, label: 'Waterwerper', re: /Waterwerper/i, price: 50000, ext: { typeId: 8, name: 'Waterwerper', price: 100000 }, education: 'ME - Waterwerper', demand: 25 },
     { id: 'drone', crew: 3, cat: 'police', hq: true, ownSlot: true, label: 'DB-DRONE', re: /\bDB-?DRONE\b/i, price: 60000, ext: { typeId: 9, name: 'Drone Team Politie', price: 100000 }, education: 'Drone Flightcrew', demand: 30 },
-    { id: 'ovdg', crew: 1, cat: 'ambulance', label: 'OvD-G', re: /\bOvD-?G\b/i, price: 25000, posts: 8, education: 'Officier van Dienst Geneeskunde', demand: 300 },
-    { id: 'ovdgrr', crew: 1, cat: 'ambulance', label: 'DA OVDG-RR', re: /\bOVDG-?RR\b/i, price: 27500, posts: 10, education: 'Officier van Dienst Geneeskunde', demand: 200 },
-    { id: 'micu', crew: 3, cat: 'ambulance', label: 'MICU', re: /\bMICU\b/i, price: 30000, posts: 15, education: 'Intensive Care Team', demand: 250 },
+    { id: 'ovdg', crew: 1, cat: 'ambulance', label: 'OvD-G', re: /\bOvD-?G\b/i, price: 25000, posts: 8, education: 'Officier van Dienst Geneeskunde', demand: 150 },
+    { id: 'ovdgrr', crew: 1, cat: 'ambulance', label: 'DA OVDG-RR', re: /\bOVDG-?RR\b/i, price: 27500, posts: 10, education: 'Officier van Dienst Geneeskunde', demand: 100 },
+    { id: 'micu', crew: 3, cat: 'ambulance', label: 'MICU', re: /\bMICU\b/i, price: 30000, posts: 15, education: 'Intensive Care Team', demand: 120 },
     { id: 'ggb', crew: 6, cat: 'ambulance', label: 'GGB', re: /\bGGB\b/i, price: 45000, ext: { typeId: 1, name: 'Grootschalige Geneeskundige Bijstand', price: 200000 }, education: 'Geneeskundige bijstandsverlener', demand: 1097, ownSlot: true },
     { id: 'nht', crew: 4, cat: 'ambulance', label: 'NHT', re: /\bNHT\b/i, price: 15000, ext: { typeId: 1, name: 'Grootschalige Geneeskundige Bijstand', price: 200000 }, education: 'Noodhulpteam', demand: 600, ownSlot: true },
   ];
@@ -7442,6 +7445,8 @@ ${rows
     const used = {};
     const extra = {};
     const hasExt = (b, typeId) => (b.extensions || []).some((e) => e.type_id === typeId) || plannedExt.has(`${b.id}:${typeId}`);
+    // An extension that is bought but still being built: ready at `available_at`
+    const pendingOf = (b, typeId) => (b.extensions || []).find((e) => e.type_id === typeId && e.available === false) || null;
     const slotsFree = (b) => Math.max(0, (b.level || 0) + 1 + (extra[b.id] || 0) - vehicles.filter((v) => v.building_id === b.id).length - (used[b.id] || 0));
     POLICE_AMBULANCE_SPECIALS.forEach((item) => {
       const posts = item.hq ? groups.hq : groups[item.cat];
@@ -7468,14 +7473,18 @@ ${rows
       if (needsLevel) extra[best.id] = (extra[best.id] || 0) + 1;
       if (!item.ownSlot) used[best.id] = (used[best.id] || 0) + 1;
       if (extNeeded) plannedExt.add(`${best.id}:${extNeeded.typeId}`);
+      const pending = item.ext ? pendingOf(best, item.ext.typeId) : null;
+      const waitDays = pending?.available_at ? Math.max(0, Math.ceil((new Date(pending.available_at).getTime() - Date.now()) / 86400e3)) : pending ? 1 : 0;
       const cost = item.price + (extNeeded?.price || 0) + levelCost;
       // Education cannot be checked for police/ambulance staff: the value is lowered a bit, and the step says what to arrange
       // Crew: people already needed for the vehicles standing there + this set (unknown count = no gate)
       const crewNow = vehicles.filter((v) => v.building_id === best.id).reduce((n, v) => n + (v.max_personnel_override || 2), 0);
       const crewNeed = crewNow + (item.crew || 2);
       const crewShort = Number.isFinite(best.personal_count) && best.personal_count < crewNeed;
-      const value = (4 + 6 * Math.log10(item.demand)) * (item.education ? 0.6 : 0.9) * (crewShort ? 0.5 : 1);
+      // Education cannot be checked, and a pending extension blocks the purchase for days: both rank the step lower
+      const value = (4 + 6 * Math.log10(item.demand)) * (item.education ? 0.4 : 0.9) * (crewShort ? 0.5 : 1) * (pending ? 0.3 : 1);
       const parts = [
+        pending ? `⏳ uitbreiding ${item.ext.name} wordt nog gebouwd (nog ±${waitDays} dag${waitDays === 1 ? '' : 'en'}): daarna pas kopen` : null,
         extNeeded ? `🧩 eerst uitbreiding ${extNeeded.name} (${formatCredits(extNeeded.price)})` : null,
         needsLevel ? `plekken vol: level omhoog (${formatCredits(levelCost)})` : null,
         crewShort ? `⚠️ personeel ${best.personal_count}, nodig ${crewNeed}: eerst werven` : null,
@@ -7483,7 +7492,7 @@ ${rows
         `${item.demand}× gevraagd in meldingtypes`,
       ].filter(Boolean);
       steps.push({
-        tier: 5, kind: 'special', crewShort, value, cost, key: item.cat, icon: item.cat === 'police' ? '🚔' : '🚑', title: best.caption, b: best,
+        tier: 5, kind: 'special', waiting: !!pending, crewShort, value, cost, key: item.cat, icon: item.cat === 'police' ? '🚔' : '🚑', title: best.caption, b: best,
         action: `${item.label} kopen`, why: parts.join(' · '), url: `/buildings/${best.id}`, typeId: null,
       });
     });

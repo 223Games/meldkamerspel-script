@@ -214,6 +214,7 @@ const checks = {
     const siv = none.steps.find((s) => /SIV-P/.test(s.action));
     const sivExt = withExt.steps.find((s) => /SIV-P/.test(s.action));
     const ggb = none.steps.find((s) => /GGB/.test(s.action));
+    const nht0 = w.__mks.policeAmbulanceSpecials([amb], []).steps.find((s) => /NHT/.test(s.action));
     const hq = { id: 9, caption: 'POL ME Hoofdbureau', building_type: 11, level: 0, extensions: [] };
     const hqSteps = w.__mks.policeAmbulanceSpecials([hq], [{ building_id: 9, caption: 'POL ME-01 OVD-P' }]).steps;
     const hqExt = w.__mks.policeAmbulanceSpecials([{ ...hq, extensions: [{ type_id: 0 }] }], [{ building_id: 9, caption: 'POL ME-01 OVD-P' }]).steps.find((s) => /OvD-P/.test(s.action));
@@ -222,9 +223,12 @@ const checks = {
       && hqSteps.find((s) => /Waterwerper/.test(s.action))?.cost === 150000 && hqSteps.find((s) => /Hondenbrigade/.test(s.action))?.cost === 118000 && hqSteps.find((s) => /Arrestatieteam/.test(s.action))?.cost === 235000;
     const hqShort = w.__mks.policeAmbulanceSpecials([{ ...hq, personal_count: 2 }], []).steps.find((s) => /ME-sectie/.test(s.action));
     const crewOk = hqShort?.crewShort === true && /personeel 2, nodig 6/.test(hqShort.why);
+    const ambPending = { ...amb, extensions: [{ type_id: 1, available: false, available_at: new Date(Date.now() + 4.5 * 86400e3).toISOString() }] };
+    const pend = w.__mks.policeAmbulanceSpecials([ambPending], []).steps.find((s) => /NHT/.test(s.action));
+    const pendOk = !!pend && pend.waiting === true && pend.cost === 15000 && /nog ±5 dagen/.test(pend.why) && pend.value < nht0.value;
     const voa = none.steps.find((s) => /DB-VOA/.test(s.action));
     const nht = none.steps.find((s) => /NHT/.test(s.action));
-    return hqOk && crewOk && !!voa && !/eerst uitbreiding/.test(voa.why) && !!nht && !/eerst uitbreiding/.test(nht.why) && !!siv && siv.cost === 135000 && /LE-Dienst/.test(siv.why) && !!sivExt && sivExt.cost === 35000 && !!ggb && ggb.cost === 245000
+    return pendOk && hqOk && crewOk && !!voa && !/eerst uitbreiding/.test(voa.why) && !!nht && !/eerst uitbreiding/.test(nht.why) && !!siv && siv.cost === 135000 && /LE-Dienst/.test(siv.why) && !!sivExt && sivExt.cost === 35000 && !!ggb && ggb.cost === 245000
       && none.blocked.some((x) => x.item.id === 'ovdg') && none.steps.some((s) => /Berger-G/.test(s.action)) && !owned.steps.some((s) => /SIV-P/.test(s.action));
   })(),
   allExtensions: (() => {

@@ -181,7 +181,7 @@
         const cost = (needsLevel ? levelStepPrice(s.level) : 0) + priceOf(typeId) + extPrice;
         const baseValue = weightOf(label) / Math.sqrt(1 + (owned[label] || 0));
         const value = extPrice ? baseValue * Math.min(1, 60000 / extPrice + 0.3) : baseValue;
-        candidates.push({ kind: 'vehicle', s, suffix, typeId, label, needsLevel, cost, value, short: !!boost[label], ext: extPrice ? ext : null });
+        candidates.push({ kind: 'vehicle', s, suffix, typeId, label, needsLevel, cost, value, short: !!boost[label], ext: extPrice || ext?.pendingAt ? ext : null, waiting: !!ext?.pendingAt });
       });
 
       // 2. Specialist vehicles that unlock missions (AGS, AB, …), only where trained people are
@@ -204,7 +204,7 @@
           const needsLevel = !best.freeSlot;
           const cost = (needsLevel ? levelStepPrice(best.s.level) : 0) + priceOf(sp.typeId) + (best.ext?.price || 0);
           const value = 6 + sp.unlocked.length * 2.5; // each unlocked mission type adds value
-          candidates.push({ kind: 'specialist', s: best.s, sp, typeId: sp.typeId, label: sp.label, needsLevel, cost, value: best.ext ? value * Math.min(1, 60000 / best.ext.price + 0.3) : value, qualified: best.qualified, ext: best.ext });
+          candidates.push({ kind: 'specialist', s: best.s, sp, typeId: sp.typeId, label: sp.label, needsLevel, waiting: !!best.ext?.pendingAt, cost, value: best.ext ? value * Math.min(1, 60000 / best.ext.price + 0.3) : value, qualified: best.qualified, ext: best.ext });
         });
 
       // 3. Station extensions that unlock new missions (own parking slot: no level needed)
@@ -469,7 +469,7 @@
         step.needsLevel ? `level ${step.fromLevel}→${step.fromLevel + 1} + ` : ''
       }${what}`;
       detail = `${step.personnel.ok ? '👷 ' : '⚠️ '}${escapeHtml(step.personnel.text)}${
-        step.ext ? ` · 🧩 eerst uitbreiding <b>${escapeHtml(step.ext.name)}</b> (${formatCredits(step.ext.price)}) op deze post` : ''
+        step.ext?.pendingAt ? ` · ⏳ uitbreiding <b>${escapeHtml(step.ext.name)}</b> wordt nog gebouwd` : step.ext ? ` · 🧩 eerst uitbreiding <b>${escapeHtml(step.ext.name)}</b> (${formatCredits(step.ext.price)}) op deze post` : ''
       }`;
       if (step.ext) buttons.push(linkButton('Uitbreiding', open(`/buildings/${s.station.id}`), 'btn-warning'));
       if (step.needsLevel) buttons.push(linkButton('Uitbouwen', open(`/buildings/${s.station.id}/expand`)));
@@ -506,7 +506,7 @@
         const list = document.createElement('div');
         steps.forEach((step, i) => {
           cumulative += step.cost;
-          const canNow = step.cost <= remaining;
+          const canNow = !step.waiting && step.cost <= remaining; // a step waiting for a building in progress is never "kan nu"
           if (canNow) {
             remaining -= step.cost;
             nowSteps.push(i + 1);

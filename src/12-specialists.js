@@ -103,7 +103,10 @@
   function stationExtensionNeeded(sp, station) {
     const ext = extensionForVehicle(sp);
     if (!ext) return null;
-    return (station.extensions || []).some((e) => e.type_id === ext.typeId) ? null : ext;
+    const have = (station.extensions || []).find((e) => e.type_id === ext.typeId);
+    if (!have) return ext;
+    // Bought but still being built (`available: false`, ready at `available_at`): paid already, but not usable yet
+    return have.available === false ? { ...ext, price: 0, pendingAt: have.available_at || true } : null;
   }
 
   /**
