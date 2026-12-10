@@ -65,7 +65,7 @@
         const b = byCode.get(code);
         const perPost = x.posts.length === 1 ? need : 1;
         const have = b ? countAt(x.typeId, b.id) : 0;
-        items.push({ key: `${x.id}@${code}`, x, where: `09-${code}`, missing: Math.max(0, perPost - have), unbuilt: !b });
+        items.push({ key: `${x.id}@${code}`, x, where: `09-${code}`, missing: Math.max(0, perPost - have), unbuilt: !b, ext: b ? missingExtensions(b, [x.typeId])[0] || null : null });
       });
     });
     return items;
@@ -109,7 +109,7 @@
       need.forEach(([, t]) => typeIds.add(t));
       const b = byCode.get(code);
       const have = b ? vehicles.filter((v) => v.building_id === b.id && sameLabel(v.vehicle_type)).length : 0;
-      rows.push({ code, place, need: need.length, have, built: !!b, free: b ? Math.max(0, b.level + 1 - vehicles.filter((v) => v.building_id === b.id).length) : 0, typeId: need[0][1] });
+      rows.push({ code, place, ext: b ? missingExtensions(b, [need[0][1]])[0] || null : null, need: need.length, have, built: !!b, free: b ? Math.max(0, b.level + 1 - vehicles.filter((v) => v.building_id === b.id).length) : 0, typeId: need[0][1] });
     });
     VRU_EXTRAS.filter((x) => String(x.label).toUpperCase() === key).forEach((x) => {
       typeIds.add(x.typeId);
@@ -129,7 +129,7 @@
           existing.need += perPost;
           return;
         }
-        rows.push({ code, place, need: perPost, have, built: !!b, free: b ? Math.max(0, b.level + 1 - vehicles.filter((v) => v.building_id === b.id).length) : 0, typeId: x.typeId });
+        rows.push({ code, place, ext: b ? missingExtensions(b, [x.typeId])[0] || null : null, need: perPost, have, built: !!b, free: b ? Math.max(0, b.level + 1 - vehicles.filter((v) => v.building_id === b.id).length) : 0, typeId: x.typeId });
       });
     });
     const owned = vehicles.filter((v) => typeIds.has(v.vehicle_type) || sameLabel(v.vehicle_type));
@@ -168,7 +168,7 @@
       const html = [
         `<div><b>${escapeHtml(key)}</b>: ${totalHave}/${totalNeed} op de officiële plek · je hebt er ${owned.length}${price ? ` · ≈ ${price.toLocaleString('nl-NL')} per stuk` : ''}</div>`,
         ...open.map((r) =>
-          line('🔴', r, `${r.have}/${r.need} · ${r.free > 0 ? 'plek vrij: kopen' : 'post vol: eerst level omhoog'}`)
+          line('🔴', r, `${r.have}/${r.need} · ${r.free > 0 ? 'plek vrij: kopen' : 'post vol: eerst level omhoog'}${r.ext ? ` · 🧩 eerst uitbreiding ${r.ext.name} (${formatCredits(r.ext.price)})` : ''}`)
         ),
         ...unbuilt.map((r) => line('⚪', r, `post nog niet gebouwd (${r.need}×)`)),
         done.length ? `<small class="text-muted">✅ al compleet: ${done.map((r) => (r.code === 'regio' ? 'regio' : r.code)).join(', ')}</small>` : '',

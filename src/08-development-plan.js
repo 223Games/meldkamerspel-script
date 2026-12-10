@@ -174,10 +174,14 @@
         const [suffix, typeId] = next;
         const needsLevel = s.used >= s.level + 1;
         if (needsLevel && s.level >= maxLevel(s.station)) return;
-        const cost = (needsLevel ? levelStepPrice(s.level) : 0) + priceOf(typeId);
         const label = labelOf(typeId);
-        const value = weightOf(label) / Math.sqrt(1 + (owned[label] || 0));
-        candidates.push({ kind: 'vehicle', s, suffix, typeId, label, needsLevel, cost, value, short: !!boost[label] });
+        // WO (400.000) and the nature-fire specials need a station extension first; pay it once per post
+        const ext = (stationExtensionNeeded({ name: label, label, typeId }, s.station) || null);
+        const extPrice = ext && !(s.boughtExt && s.boughtExt.has(ext.typeId)) ? ext.price : 0;
+        const cost = (needsLevel ? levelStepPrice(s.level) : 0) + priceOf(typeId) + extPrice;
+        const baseValue = weightOf(label) / Math.sqrt(1 + (owned[label] || 0));
+        const value = extPrice ? baseValue * Math.min(1, 60000 / extPrice + 0.3) : baseValue;
+        candidates.push({ kind: 'vehicle', s, suffix, typeId, label, needsLevel, cost, value, short: !!boost[label], ext: extPrice ? ext : null });
       });
 
       // 2. Specialist vehicles that unlock missions (AGS, AB, …), only where trained people are
@@ -271,6 +275,7 @@
       s.crewNeeded += crew;
       owned[pick.label] = (owned[pick.label] || 0) + 1;
       if (pick.kind === 'vehicle') s.queue.shift();
+      if (pick.ext) (s.boughtExt = s.boughtExt || new Set()).add(pick.ext.typeId);
       if (pick.kind === 'specialist') {
         plannedSpecialties.add(pick.sp.key);
         personnel.text += ` · koppel ${pick.qualified > 1 ? 'je opgeleide mensen' : 'je opgeleide persoon'} via 👷`;

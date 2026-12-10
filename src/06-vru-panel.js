@@ -58,8 +58,11 @@
         const score = specialists.reduce((s, [, t]) => s + (NEED_WEIGHT[labelOf(t)] || 1) / (1 + (owned[labelOf(t)] || 0)), 0);
         const priority = BUILD_PRIORITY.indexOf(code);
         const firstSpecialist = specialists[0];
+        const firstExt = firstSpecialist ? missingExtensions({ extensions: [] }, [firstSpecialist[1]]) : [];
         const cost =
-          nextStationPrice + (firstSpecialist ? LEVEL_STEP_PRICES[0] + (VEHICLE_PRICES[firstSpecialist[1]] || DEFAULT_VEHICLE_PRICE) : 0);
+          nextStationPrice +
+          (firstSpecialist ? LEVEL_STEP_PRICES[0] + (VEHICLE_PRICES[firstSpecialist[1]] || DEFAULT_VEHICLE_PRICE) : 0) +
+          firstExt.reduce((s, e) => s + e.price, 0);
         return { code, name: VRU_STATIONS[code][0], specialists, score, priority, cost };
       })
       .sort((a, b) => {
@@ -68,6 +71,17 @@
         const pb = b.priority === -1 ? 999 : b.priority;
         return pa - pb || b.score - a.score;
       });
+  }
+
+  /** Station extensions (WO 400.000, nature-fire specials 100.000) a post still has to buy before these vehicle types can be bought there. */
+  function missingExtensions(station, typeIds) {
+    const found = new Map();
+    typeIds.forEach((typeId) => {
+      const label = labelOf(typeId);
+      const ext = stationExtensionNeeded({ name: label, label, typeId }, station);
+      if (ext) found.set(ext.typeId, ext);
+    });
+    return [...found.values()];
   }
 
   /** What a built station still misses compared to the VRU reference. */
@@ -83,7 +97,9 @@
     let levelCost = 0;
     for (let l = building.level; l < building.level + levelsNeeded; l++) levelCost += LEVEL_STEP_PRICES[Math.min(l, 4)];
     const vehicleCost = missing.reduce((s, [, t]) => s + (VEHICLE_PRICES[t] || DEFAULT_VEHICLE_PRICE), 0);
-    return { code, ref, own, missing, slots, free, levelsNeeded, cost: levelCost + vehicleCost };
+    const exts = missingExtensions(building, missing.map(([, t]) => t));
+    const extCost = exts.reduce((s, e) => s + e.price, 0);
+    return { code, ref, own, missing, slots, free, levelsNeeded, exts, cost: levelCost + vehicleCost + extCost };
   }
 
   async function loadTasks() {
@@ -543,7 +559,8 @@
         const levels = VRU_STATIONS[s.code][1].length - 1;
         let levelCost = 0;
         for (let l = 0; l < levels; l++) levelCost += LEVEL_STEP_PRICES[Math.min(l, 4)];
-        return n + stationBuildPrice(existingStations + i) + vehiclesCost + levelCost; // every station raises the next price
+        const extCost = missingExtensions({ extensions: [] }, VRU_STATIONS[s.code][1].slice(1).map(([, tp]) => tp)).reduce((c, e) => c + e.price, 0);
+        return n + stationBuildPrice(existingStations + i) + vehiclesCost + levelCost + extCost; // every station raises the next price
       }, 0);
 
       wrap.append(
@@ -571,7 +588,9 @@
           el(
             `<div style="margin-bottom:2px" data-mks-incomplete="1">🟡 09-${s.code} ${escapeHtml(VRU_STATIONS[s.code][0])} <small class="text-muted">${
               s.ref.length - s.missing.length
-            }/${s.ref.length} · mist ${s.missing.map(([n, t]) => `${n} ${labelOf(t)}`).join(', ')}</small></div>`
+            }/${s.ref.length} · mist ${s.missing.map(([n, t]) => `${n} ${labelOf(t)}`).join(', ')}${
+              s.exts.length ? ` · 🧩 eerst uitbreiding ${s.exts.map((e) => `${e.name} (${formatCredits(e.price)})`).join(' + ')}` : ''
+            }</small></div>`
           )
         )
       );
@@ -582,7 +601,7 @@
         openExtras.forEach((i) => (byKind.get(i.x.id) || byKind.set(i.x.id, []).get(i.x.id)).push(i));
         byKind.forEach((items) => {
           const x = items[0].x;
-          const where = items.map((i) => `${i.where}${i.missing > 1 ? ` (${i.missing}×)` : ''}`).join(', ');
+          const where = items.map((i) => `${i.where}${i.missing > 1 ? ` (${i.missing}×)` : ''}${i.ext ? ` 🧩 eerst ${i.ext.name} (${formatCredits(i.ext.price)})` : ''}`).join(', ');
           list.append(
             el(
               `<div style="margin-bottom:2px" data-mks-incomplete="1">🟡 <b>${escapeHtml(x.label)}</b> <small class="text-muted">${escapeHtml(x.real)}</small><br><small>${where}</small></div>`

@@ -3,7 +3,7 @@ const { JSDOM } = require('jsdom');
 const path = require('path');
 
 const code = require('fs').readFileSync(path.join(__dirname, '..', 'meldkamerspel.user.js'), 'utf8');
-const expose = 'window.__mks = { buildDevelopmentPlan, recordNotOwned, notOwnedStats, collectSpecialists, findStuckVehicles };\n})();';
+const expose = 'window.__mks = { stationStatus, buildDevelopmentPlan, recordNotOwned, notOwnedStats, collectSpecialists, findStuckVehicles };\n})();';
 const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, `\n${expose}`);
 if (body === code) throw new Error('footer not found');
 
@@ -76,7 +76,19 @@ const now = Date.now();
 w.localStorage.setItem('mks_extras_status_since_v1', JSON.stringify({ 7: { fms: 4, target: 111, ts: now - 329 * 3600e3, seen: now - 329 * 3600e3 } }));
 const stuckNow = m.findStuckVehicles([{ id: 7, fms_real: 4, target_id: 222, caption: 'BRW 09-5034 TS' }]);
 
+// VRU queue vehicle WO at 09-59 (Wijk bij Duurstede): the 400.000 station extension must be in the step cost
+const wijk = { id: 59, caption: 'BRW 09-59 Wijk bij Duurstede', building_type: 0, level: 4, extensions: [], small_building: false, hiring_phase: 0 };
+const woData = (st) => ({ ...data, vehicles: [], stationRows: [{ station: st, own: [], staff, crewNeeded: 6 }], specialtyRows: [], academy: null, typeInfo: { ...data.typeInfo, 33: { name: 'WO Waterongevallenvoertuig', price: 10000, maxCrew: 4 } } });
+const woStep = (st) => m.buildDevelopmentPlan(woData(st), [st], 15).steps.find((s) => s.kind === 'vehicle' && s.typeId === 33);
+const woNo = woStep(wijk);
+const woYes = woStep({ ...wijk, extensions: [{ type_id: 6, caption: 'Waterongevallenbestrijding', available: true, enabled: true }] });
+
+const wijkStatus = m.stationStatus(wijk, []);
+const wijkStatusExt = m.stationStatus({ ...wijk, extensions: [{ type_id: 6, available: true, enabled: true }] }, []);
 const checks = {
+  stationStatusCountsExtension: wijkStatus.exts.some((e) => e.typeId === 6) && !wijkStatusExt.exts.length && wijkStatus.cost - wijkStatusExt.cost === 400000,
+  woVehicleStepChargesExtension: !!woNo && woNo.ext?.price === 400000 && woNo.cost >= 410000,
+  woVehicleStepFreeWithExtension: !!woYes && !woYes.ext && woYes.cost < 100000,
   policeNotLogged: !('police_cars' in stats) && !('POL' in stats) && !('Noodhulpeenheid' in stats) && !('Ambulance' in stats),
   rietOwnedRecognised: ownedRiet?.ownedAt.length === 2 && ownedRiet.shop?.typeId === 153 && !/GM-ICB/.test(ownedRiet.shop.name),
   noFalseStuckAlarm: stuckNow.length === 0,

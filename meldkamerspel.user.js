@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.69.1
+// @version      7.69.2
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -2600,8 +2600,11 @@
         const score = specialists.reduce((s, [, t]) => s + (NEED_WEIGHT[labelOf(t)] || 1) / (1 + (owned[labelOf(t)] || 0)), 0);
         const priority = BUILD_PRIORITY.indexOf(code);
         const firstSpecialist = specialists[0];
+        const firstExt = firstSpecialist ? missingExtensions({ extensions: [] }, [firstSpecialist[1]]) : [];
         const cost =
-          nextStationPrice + (firstSpecialist ? LEVEL_STEP_PRICES[0] + (VEHICLE_PRICES[firstSpecialist[1]] || DEFAULT_VEHICLE_PRICE) : 0);
+          nextStationPrice +
+          (firstSpecialist ? LEVEL_STEP_PRICES[0] + (VEHICLE_PRICES[firstSpecialist[1]] || DEFAULT_VEHICLE_PRICE) : 0) +
+          firstExt.reduce((s, e) => s + e.price, 0);
         return { code, name: VRU_STATIONS[code][0], specialists, score, priority, cost };
       })
       .sort((a, b) => {
@@ -2610,6 +2613,17 @@
         const pb = b.priority === -1 ? 999 : b.priority;
         return pa - pb || b.score - a.score;
       });
+  }
+
+  /** Station extensions (WO 400.000, nature-fire specials 100.000) a post still has to buy before these vehicle types can be bought there. */
+  function missingExtensions(station, typeIds) {
+    const found = new Map();
+    typeIds.forEach((typeId) => {
+      const label = labelOf(typeId);
+      const ext = stationExtensionNeeded({ name: label, label, typeId }, station);
+      if (ext) found.set(ext.typeId, ext);
+    });
+    return [...found.values()];
   }
 
   /** What a built station still misses compared to the VRU reference. */
@@ -2625,7 +2639,9 @@
     let levelCost = 0;
     for (let l = building.level; l < building.level + levelsNeeded; l++) levelCost += LEVEL_STEP_PRICES[Math.min(l, 4)];
     const vehicleCost = missing.reduce((s, [, t]) => s + (VEHICLE_PRICES[t] || DEFAULT_VEHICLE_PRICE), 0);
-    return { code, ref, own, missing, slots, free, levelsNeeded, cost: levelCost + vehicleCost };
+    const exts = missingExtensions(building, missing.map(([, t]) => t));
+    const extCost = exts.reduce((s, e) => s + e.price, 0);
+    return { code, ref, own, missing, slots, free, levelsNeeded, exts, cost: levelCost + vehicleCost + extCost };
   }
 
   async function loadTasks() {
@@ -3085,7 +3101,8 @@
         const levels = VRU_STATIONS[s.code][1].length - 1;
         let levelCost = 0;
         for (let l = 0; l < levels; l++) levelCost += LEVEL_STEP_PRICES[Math.min(l, 4)];
-        return n + stationBuildPrice(existingStations + i) + vehiclesCost + levelCost; // every station raises the next price
+        const extCost = missingExtensions({ extensions: [] }, VRU_STATIONS[s.code][1].slice(1).map(([, tp]) => tp)).reduce((c, e) => c + e.price, 0);
+        return n + stationBuildPrice(existingStations + i) + vehiclesCost + levelCost + extCost; // every station raises the next price
       }, 0);
 
       wrap.append(
@@ -3113,7 +3130,9 @@
           el(
             `<div style="margin-bottom:2px" data-mks-incomplete="1">🟡 09-${s.code} ${escapeHtml(VRU_STATIONS[s.code][0])} <small class="text-muted">${
               s.ref.length - s.missing.length
-            }/${s.ref.length} · mist ${s.missing.map(([n, t]) => `${n} ${labelOf(t)}`).join(', ')}</small></div>`
+            }/${s.ref.length} · mist ${s.missing.map(([n, t]) => `${n} ${labelOf(t)}`).join(', ')}${
+              s.exts.length ? ` · 🧩 eerst uitbreiding ${s.exts.map((e) => `${e.name} (${formatCredits(e.price)})`).join(' + ')}` : ''
+            }</small></div>`
           )
         )
       );
@@ -3124,7 +3143,7 @@
         openExtras.forEach((i) => (byKind.get(i.x.id) || byKind.set(i.x.id, []).get(i.x.id)).push(i));
         byKind.forEach((items) => {
           const x = items[0].x;
-          const where = items.map((i) => `${i.where}${i.missing > 1 ? ` (${i.missing}×)` : ''}`).join(', ');
+          const where = items.map((i) => `${i.where}${i.missing > 1 ? ` (${i.missing}×)` : ''}${i.ext ? ` 🧩 eerst ${i.ext.name} (${formatCredits(i.ext.price)})` : ''}`).join(', ');
           list.append(
             el(
               `<div style="margin-bottom:2px" data-mks-incomplete="1">🟡 <b>${escapeHtml(x.label)}</b> <small class="text-muted">${escapeHtml(x.real)}</small><br><small>${where}</small></div>`
@@ -3841,10 +3860,14 @@
         const [suffix, typeId] = next;
         const needsLevel = s.used >= s.level + 1;
         if (needsLevel && s.level >= maxLevel(s.station)) return;
-        const cost = (needsLevel ? levelStepPrice(s.level) : 0) + priceOf(typeId);
         const label = labelOf(typeId);
-        const value = weightOf(label) / Math.sqrt(1 + (owned[label] || 0));
-        candidates.push({ kind: 'vehicle', s, suffix, typeId, label, needsLevel, cost, value, short: !!boost[label] });
+        // WO (400.000) and the nature-fire specials need a station extension first; pay it once per post
+        const ext = (stationExtensionNeeded({ name: label, label, typeId }, s.station) || null);
+        const extPrice = ext && !(s.boughtExt && s.boughtExt.has(ext.typeId)) ? ext.price : 0;
+        const cost = (needsLevel ? levelStepPrice(s.level) : 0) + priceOf(typeId) + extPrice;
+        const baseValue = weightOf(label) / Math.sqrt(1 + (owned[label] || 0));
+        const value = extPrice ? baseValue * Math.min(1, 60000 / extPrice + 0.3) : baseValue;
+        candidates.push({ kind: 'vehicle', s, suffix, typeId, label, needsLevel, cost, value, short: !!boost[label], ext: extPrice ? ext : null });
       });
 
       // 2. Specialist vehicles that unlock missions (AGS, AB, …), only where trained people are
@@ -3938,6 +3961,7 @@
       s.crewNeeded += crew;
       owned[pick.label] = (owned[pick.label] || 0) + 1;
       if (pick.kind === 'vehicle') s.queue.shift();
+      if (pick.ext) (s.boughtExt = s.boughtExt || new Set()).add(pick.ext.typeId);
       if (pick.kind === 'specialist') {
         plannedSpecialties.add(pick.sp.key);
         personnel.text += ` · koppel ${pick.qualified > 1 ? 'je opgeleide mensen' : 'je opgeleide persoon'} via 👷`;
@@ -6403,7 +6427,7 @@ ${rows
         const b = byCode.get(code);
         const perPost = x.posts.length === 1 ? need : 1;
         const have = b ? countAt(x.typeId, b.id) : 0;
-        items.push({ key: `${x.id}@${code}`, x, where: `09-${code}`, missing: Math.max(0, perPost - have), unbuilt: !b });
+        items.push({ key: `${x.id}@${code}`, x, where: `09-${code}`, missing: Math.max(0, perPost - have), unbuilt: !b, ext: b ? missingExtensions(b, [x.typeId])[0] || null : null });
       });
     });
     return items;
@@ -6447,7 +6471,7 @@ ${rows
       need.forEach(([, t]) => typeIds.add(t));
       const b = byCode.get(code);
       const have = b ? vehicles.filter((v) => v.building_id === b.id && sameLabel(v.vehicle_type)).length : 0;
-      rows.push({ code, place, need: need.length, have, built: !!b, free: b ? Math.max(0, b.level + 1 - vehicles.filter((v) => v.building_id === b.id).length) : 0, typeId: need[0][1] });
+      rows.push({ code, place, ext: b ? missingExtensions(b, [need[0][1]])[0] || null : null, need: need.length, have, built: !!b, free: b ? Math.max(0, b.level + 1 - vehicles.filter((v) => v.building_id === b.id).length) : 0, typeId: need[0][1] });
     });
     VRU_EXTRAS.filter((x) => String(x.label).toUpperCase() === key).forEach((x) => {
       typeIds.add(x.typeId);
@@ -6467,7 +6491,7 @@ ${rows
           existing.need += perPost;
           return;
         }
-        rows.push({ code, place, need: perPost, have, built: !!b, free: b ? Math.max(0, b.level + 1 - vehicles.filter((v) => v.building_id === b.id).length) : 0, typeId: x.typeId });
+        rows.push({ code, place, ext: b ? missingExtensions(b, [x.typeId])[0] || null : null, need: perPost, have, built: !!b, free: b ? Math.max(0, b.level + 1 - vehicles.filter((v) => v.building_id === b.id).length) : 0, typeId: x.typeId });
       });
     });
     const owned = vehicles.filter((v) => typeIds.has(v.vehicle_type) || sameLabel(v.vehicle_type));
@@ -6506,7 +6530,7 @@ ${rows
       const html = [
         `<div><b>${escapeHtml(key)}</b>: ${totalHave}/${totalNeed} op de officiële plek · je hebt er ${owned.length}${price ? ` · ≈ ${price.toLocaleString('nl-NL')} per stuk` : ''}</div>`,
         ...open.map((r) =>
-          line('🔴', r, `${r.have}/${r.need} · ${r.free > 0 ? 'plek vrij: kopen' : 'post vol: eerst level omhoog'}`)
+          line('🔴', r, `${r.have}/${r.need} · ${r.free > 0 ? 'plek vrij: kopen' : 'post vol: eerst level omhoog'}${r.ext ? ` · 🧩 eerst uitbreiding ${r.ext.name} (${formatCredits(r.ext.price)})` : ''}`)
         ),
         ...unbuilt.map((r) => line('⚪', r, `post nog niet gebouwd (${r.need}×)`)),
         done.length ? `<small class="text-muted">✅ al compleet: ${done.map((r) => (r.code === 'regio' ? 'regio' : r.code)).join(', ')}</small>` : '',
