@@ -238,6 +238,19 @@ const checks = {
   })(),
   woExtension: woHomeFree.station.id === 1 && woHomeFree.extension === null && woHomePaid.extension?.price === 400000 && woReady.ready === false && woReady.totalCost === 410000 && woReady.steps.length === 2,
   crewlessNotFree: crewPlan.length === 1 && crewPlan[0].target.id === '9' && crewPlan[0].vehicles[0].id === 2,
+  ovdpNoCrew: (() => {
+    const ms = [{ id: '5', state: 'yellow', typeId: '1', caption: 'Explosief', missing: { missing: { ovdp: 1 }, unknown: [] } }];
+    const veh = (apc) => [
+      { id: 1, vehicle_type: 35, fms_real: 2, assigned_personnel_count: apc, building_id: 1 },
+      { id: 2, vehicle_type: 22, fms_real: 4, target_id: 5, assigned_personnel_count: 2, building_id: 1 },
+      { id: 3, vehicle_type: 22, fms_real: 3, target_id: 5, assigned_personnel_count: 2, building_id: 1 },
+    ];
+    const seen = new Map();
+    w.__mks.planAbandon({ missions: ms, vehicles: veh(null), types: {}, seen });
+    const a = w.__mks.planAbandon({ missions: ms, vehicles: veh(null), types: {}, seen });
+    const ok = w.__mks.planAbandon({ missions: ms, vehicles: veh(1), types: {}, seen: new Map() });
+    return a.length === 1 && a[0].vehicles.length === 2 && ok.length === 0 && w.__mks.vehicleCategories({ vehicle_type: 35 }).includes('ovdp');
+  })(),
   abandonImpossible: abFirst.length === 0 && abSecond.length === 1 && abSecond[0].vehicles.length === 4 && w.__mks.planAbandon({ missions: abMissions, vehicles: abVeh, types: {}, seen: abSeen, patientMissions: new Set(['7']) })[0].vehicles.length === 3,
   policeSkip: w.__mks.isUnstaffedPoliceMission(polOnly, {}, { police_cars: 1 }) === true && w.__mks.isUnstaffedPoliceMission(polOnly, {}, { police_cars: 2 }) === false && w.__mks.isUnstaffedPoliceMission(polFire, {}, {}) === false && w.__mks.isUnstaffedPoliceMission(polOnly, {}, { police_cars: 0 }, 5) === false && w.__mks.isUnstaffedPoliceMission({ ...polOnly, missing: { missing: { ambulances: 1 }, unknown: [] } }, {}, { ambulances: 0 }) === true,
   hopelessMission: hp.length === 1 && hp[0].target.id === '2' && hp[0].vehicles.length === 1 && hp[0].vehicles[0].fromId === '1',

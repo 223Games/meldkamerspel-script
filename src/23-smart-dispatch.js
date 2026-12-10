@@ -176,12 +176,18 @@
    * Missions that can never be completed: they need more of a kind than you own in total (an escalation to a bigger
    * incident, or a type that wants 3 VEB while you have 2). Kinds you own none of are ignored (nothing to wait for). Pure.
    */
+  // Kinds that only a trained crew can drive. Owning the vehicle is not enough: with nobody trained (the script cannot
+  // train police staff) the mission waits for it forever, so such a kind counts as "not owned" until a crew is assigned.
+  const EDUCATION_GATED_KINDS = new Set(['ovdp']);
+
   function hopelessMissionIds(missions, vehicles, types) {
     const ownedTotal = {};
+    const staffedTotal = {};
     const onScene = {};
     vehicles.forEach((v) => {
       vehicleCategories(v).forEach((k) => {
         ownedTotal[k] = (ownedTotal[k] || 0) + 1;
+        if (isStaffed(v)) staffedTotal[k] = (staffedTotal[k] || 0) + 1;
         if (v.fms_real === FMS.AT_MISSION && v.target_id) {
           const m = (onScene[String(v.target_id)] ||= {});
           m[k] = (m[k] || 0) + 1;
@@ -190,7 +196,11 @@
     });
     return new Set(
       missions
-        .filter((m) => Object.entries(missionNeeds(m, types)).some(([k, n]) => ownedTotal[k] > 0 && (m.missing ? (onScene[m.id]?.[k] || 0) + n : n) > ownedTotal[k]))
+        .filter((m) =>
+          Object.entries(missionNeeds(m, types)).some(
+            ([k, n]) => (ownedTotal[k] > 0 && (m.missing ? (onScene[m.id]?.[k] || 0) + n : n) > ownedTotal[k]) || (EDUCATION_GATED_KINDS.has(k) && ownedTotal[k] > 0 && !staffedTotal[k] && n > 0),
+          ),
+        )
         .map((m) => m.id),
     );
   }
@@ -352,6 +362,7 @@
       .filter((v) => FREE_FMS.has(v.fms_real) && isStaffed(v))
       .forEach((v) => ['police_cars', 'ambulances'].forEach((k) => vehicleCategories(v).includes(k) && (freeCrews[k] = (freeCrews[k] || 0) + 1)));
     let skippedPolice = 0;
+    const hopelessNow = hopelessMissionIds(missions, vehicles, types);
     // Why a mission is NOT being alarmed, for the status bar (top missions by priority only)
     const why = [];
     const note = (m, reason) => why.push({ m, reason });
@@ -359,6 +370,7 @@
       .filter((m) => {
         if (m.state === 'green') return false;
         if (openIds.has(m.id)) return note(m, 'melding staat open in een venster'), false;
+        if (hopelessNow.has(m.id)) return note(m, 'niet te voltooien (voertuig zonder opgeleide bemanning, of meer nodig dan je hebt)'), false;
         const wait = (smartRetryAt.get(m.id) || 0) - Date.now();
         if (wait > 0) return note(m, `wacht ${Math.ceil(wait / 60e3)} min op nieuwe poging (${(smartShortReason.get(m.id) || []).map((k) => DISPATCH_CATEGORIES[k]?.label || k).join('+') || 'eerder niets te sturen'})`), false;
         return true;

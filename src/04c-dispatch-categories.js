@@ -35,6 +35,8 @@
     hazard_response_disinfection_large: { label: 'TS-GO', caption: /^TS-GO$/i, typeIds: ['142'], missing: /Grootschalige\s*Ontsmet|\bTS-GO\b/i, extension: true },
     // Police + ambulance (verified live Dec 2026): the missing text says "2 Noodhulpeenheden" (DA/DB Noodhulp, NH-O; type 22 = DA Noodhulp)
     // and "Ambulance" (type 16). Patient needs ("We benodigen: ambulance") are separate and not part of these requirements.
+    // Officier van Dienst - Politie (vehicle type 35, trained crew only; 1966 mission types ask for it)
+    ovdp: { label: 'OvD-P', caption: /\bOVD-?P\b/i, typeIds: ['35'], missing: /Officier van Dienst - Politie|\bOvD-?P\b/i },
     police_cars: { label: 'POL', caption: /Noodhulp|^NH-O$/i, typeIds: ['22'], missing: /Noodhulpeenhe|Politie(auto|bus)|Dienstauto/i },
     ambulances: { label: 'AWB', caption: /^(Ambulance|Zorgambulance|B-ambulance|MC-Ambulance|Medium Care)/i, typeIds: ['16'], missing: /^(Ambulance|Zorgambulance|Medium Care)/i },
     battalion_chief_vehicles: {
