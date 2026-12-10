@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.72.1
+// @version      7.73.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -7403,14 +7403,25 @@ ${rows
     { id: 'dmp', cat: 'police', label: 'DM-P', re: /\bDM-?P\b/i, price: 15000, posts: 10, education: 'Motoragent', demand: 55 },
     { id: 'sivp', cat: 'police', label: 'SIV-P', re: /\bSIV-?P\b/i, price: 35000, ext: { typeId: 12, name: 'LE-Dienst Infrastructuur', price: 100000 }, education: 'Chauffeur Dienst Infra', demand: 55 },
     { id: 'voa', cat: 'police', label: 'DB-VOA', re: /\bDB-?VOA\b/i, price: 50000, ext: { typeId: 12, name: 'LE-Dienst Infrastructuur', price: 100000 }, education: 'Verkeersongevallen Analist', demand: 55 },
-    { id: 'bergerk', cat: 'police', label: 'Berger-K', re: /\bBerger-?K\b/i, price: 25000, ext: { typeId: 13, name: 'Berger-K', price: 150000 }, education: 'Berger Training', demand: 40 },
-    { id: 'bergerg', cat: 'police', label: 'Berger-G', re: /\bBerger-?G\b/i, price: 50000, ext: { typeId: 14, name: 'Berger-G', price: 150000 }, education: 'Berger Training', demand: 40, needsExt: 13 },
-    { id: 'tev', cat: 'police', label: 'DB-TEV', re: /\bDB-?TEV\b/i, price: 25000, ext: { typeId: 15, name: 'Team Explosieven Veiligheid', price: 150000 }, education: 'Bomverkenner', demand: 30 },
+    { id: 'bergerk', cat: 'police', label: 'Berger-K', re: /\bBerger-?K\b/i, price: 25000, ext: { typeId: 13, name: 'Berger-K', price: 150000 }, education: 'Berger Training', demand: 40, ownSlot: true },
+    { id: 'bergerg', cat: 'police', label: 'Berger-G', re: /\bBerger-?G\b/i, price: 50000, ext: { typeId: 14, name: 'Berger-G', price: 150000 }, education: 'Berger Training', demand: 40, needsExt: 13, ownSlot: true },
+    { id: 'tev', cat: 'police', label: 'DB-TEV', re: /\bDB-?TEV\b/i, price: 25000, ext: { typeId: 15, name: 'Team Explosieven Veiligheid', price: 150000 }, education: 'Bomverkenner', demand: 30, ownSlot: true },
+    // Police head office (type 11): every extension brings its own parking places, so no level is needed. Price = one of each vehicle (starter set).
+    { id: 'ovdp2', cat: 'police', hq: true, ownSlot: true, label: 'OvD-P (2e)', re: /\bOVD-?P\b/i, minOwned: 2, price: 10000, ext: { typeId: 0, name: '2e OvD-P', price: 40000 }, education: 'Officier van Dienst - Politie', demand: 1966 },
+    { id: 'me1', cat: 'police', hq: true, ownSlot: true, label: 'ME-sectie (ME Commando + ME Flex)', re: /\bME[- ]?(Flex|Commando)/i, price: 20000, ext: { typeId: 1, name: 'Mobiele Eenheid, Sectie', price: 100000 }, education: 'Mobiele Eenheid', demand: 150 },
+    { id: 'me2', cat: 'police', hq: true, ownSlot: true, label: 'ME 2e sectie (ME Flex)', re: /\bME[- ]?Flex/i, minOwned: 4, price: 10000, ext: { typeId: 6, name: 'Mobiele Eenheid, 2e Sectie', price: 100000 }, education: 'Mobiele Eenheid', demand: 150 },
+    { id: 'meae', cat: 'police', hq: true, ownSlot: true, label: 'ME-AE', re: /\bME-?AE\b/i, price: 20000, ext: { typeId: 5, name: 'Mobiele Eenheid, Aanhoudingseenheid', price: 100000 }, education: 'ME - Aanhoudingseenheid', demand: 60 },
+    { id: 'dogs', cat: 'police', hq: true, ownSlot: true, label: 'Hondenbrigade (DA + DB Hondengeleider)', re: /Hondengeleider/i, price: 18000, ext: { typeId: 2, name: 'Hondenbrigade', price: 100000 }, education: 'Hondengeleider', demand: 121 },
+    { id: 'av', cat: 'police', hq: true, ownSlot: true, label: 'DB-AV', re: /\bDB-?AV\b/i, price: 20000, ext: { typeId: 4, name: 'Arrestantenvervoer', price: 100000 }, education: null, demand: 52 },
+    { id: 'horses', cat: 'police', hq: true, ownSlot: true, label: 'Bereden Brigade (DAT-NH + VW-BB + BB-A)', re: /\b(VW-?BB|DAT-?NH|BB-?A)\b/i, price: 60000, ext: { typeId: 7, name: 'Bereden Brigade', price: 100000 }, education: 'Bereden Brigade', demand: 42 },
+    { id: 'at', cat: 'police', hq: true, ownSlot: true, label: 'Arrestatieteam (AT-C, AT-M, AT-O)', re: /\bAT-[CMO]\b/i, price: 35000, ext: { typeId: 3, name: 'Arrestatieteam', price: 200000 }, education: 'Operator AT', demand: 40 },
+    { id: 'ww', cat: 'police', hq: true, ownSlot: true, label: 'Waterwerper', re: /Waterwerper/i, price: 50000, ext: { typeId: 8, name: 'Waterwerper', price: 100000 }, education: 'ME - Waterwerper', demand: 25 },
+    { id: 'drone', cat: 'police', hq: true, ownSlot: true, label: 'DB-DRONE', re: /\bDB-?DRONE\b/i, price: 60000, ext: { typeId: 9, name: 'Drone Team Politie', price: 100000 }, education: 'Drone Flightcrew', demand: 30 },
     { id: 'ovdg', cat: 'ambulance', label: 'OvD-G', re: /\bOvD-?G\b/i, price: 25000, posts: 8, education: 'Officier van Dienst Geneeskunde', demand: 300 },
     { id: 'ovdgrr', cat: 'ambulance', label: 'DA OVDG-RR', re: /\bOVDG-?RR\b/i, price: 27500, posts: 10, education: 'Officier van Dienst Geneeskunde', demand: 200 },
     { id: 'micu', cat: 'ambulance', label: 'MICU', re: /\bMICU\b/i, price: 30000, posts: 15, education: 'Intensive Care Team', demand: 250 },
-    { id: 'ggb', cat: 'ambulance', label: 'GGB', re: /\bGGB\b/i, price: 45000, ext: { typeId: 1, name: 'Grootschalige Geneeskundige Bijstand', price: 200000 }, education: 'Geneeskundige bijstandsverlener', demand: 1097 },
-    { id: 'nht', cat: 'ambulance', label: 'NHT', re: /\bNHT\b/i, price: 15000, ext: { typeId: 1, name: 'Grootschalige Geneeskundige Bijstand', price: 200000 }, education: 'Noodhulpteam', demand: 600 },
+    { id: 'ggb', cat: 'ambulance', label: 'GGB', re: /\bGGB\b/i, price: 45000, ext: { typeId: 1, name: 'Grootschalige Geneeskundige Bijstand', price: 200000 }, education: 'Geneeskundige bijstandsverlener', demand: 1097, ownSlot: true },
+    { id: 'nht', cat: 'ambulance', label: 'NHT', re: /\bNHT\b/i, price: 15000, ext: { typeId: 1, name: 'Grootschalige Geneeskundige Bijstand', price: 200000 }, education: 'Noodhulpteam', demand: 600, ownSlot: true },
   ];
 
   const POLICE_SHOP_TYPES = [BUILDING.POLICE_STATION, BUILDING.POLICE_SMALL];
@@ -7425,7 +7436,7 @@ ${rows
   function policeAmbulanceSpecials(buildings, vehicles) {
     const steps = [];
     const blocked = [];
-    const groups = { police: buildings.filter((b) => POLICE_SHOP_TYPES.includes(b.building_type)), ambulance: buildings.filter((b) => AMBULANCE_SHOP_TYPES.includes(b.building_type)) };
+    const groups = { hq: buildings.filter((b) => b.building_type === BUILDING.POLICE_HQ), police: buildings.filter((b) => POLICE_SHOP_TYPES.includes(b.building_type)), ambulance: buildings.filter((b) => AMBULANCE_SHOP_TYPES.includes(b.building_type)) };
     // Earlier items in this list already pay for an extension / level on the same building: do not charge it twice
     const plannedExt = new Set();
     const used = {};
@@ -7433,11 +7444,12 @@ ${rows
     const hasExt = (b, typeId) => (b.extensions || []).some((e) => e.type_id === typeId) || plannedExt.has(`${b.id}:${typeId}`);
     const slotsFree = (b) => Math.max(0, (b.level || 0) + 1 + (extra[b.id] || 0) - vehicles.filter((v) => v.building_id === b.id).length - (used[b.id] || 0));
     POLICE_AMBULANCE_SPECIALS.forEach((item) => {
-      const posts = groups[item.cat];
+      const posts = item.hq ? groups.hq : groups[item.cat];
       if (!posts.length) return;
-      if (vehicles.some((v) => item.re.test(v.caption || '') && posts.some((b) => b.id === v.building_id))) return; // already owned
-      if (item.posts && posts.length < item.posts) {
-        blocked.push({ item, reason: `vanaf ${item.posts} ${item.cat === 'police' ? 'politiebureaus' : 'ambulanceposten'} (je hebt er ${posts.length})` });
+      const ownedCount = vehicles.filter((v) => item.re.test(v.caption || '') && posts.some((b) => b.id === v.building_id)).length;
+      if (ownedCount >= (item.minOwned || 1)) return; // already owned
+      if (item.posts && groups[item.cat].length < item.posts) {
+        blocked.push({ item, reason: `vanaf ${item.posts} ${item.cat === 'police' ? 'politiebureaus' : 'ambulanceposten'} (je hebt er ${groups[item.cat].length})` });
         return;
       }
       // Berger-G needs the Berger-K extension on the same building first
@@ -7451,18 +7463,18 @@ ${rows
           Number(!!item.ext && hasExt(b, item.ext.typeId)) - Number(!!item.ext && hasExt(a, item.ext.typeId)) || slotsFree(b) - slotsFree(a) || (b.level || 0) - (a.level || 0)
       )[0];
       const extNeeded = item.ext && !hasExt(best, item.ext.typeId) ? item.ext : null;
-      const needsLevel = slotsFree(best) === 0;
+      const needsLevel = !item.ownSlot && slotsFree(best) === 0;
       const levelCost = needsLevel ? EXPANSION_COSTS.levels[(best.level || 0) + (extra[best.id] || 0)]?.[1] || 0 : 0;
       if (needsLevel) extra[best.id] = (extra[best.id] || 0) + 1;
-      used[best.id] = (used[best.id] || 0) + 1;
+      if (!item.ownSlot) used[best.id] = (used[best.id] || 0) + 1;
       if (extNeeded) plannedExt.add(`${best.id}:${extNeeded.typeId}`);
       const cost = item.price + (extNeeded?.price || 0) + levelCost;
       // Education cannot be checked for police/ambulance staff: the value is lowered a bit, and the step says what to arrange
-      const value = (4 + 6 * Math.log10(item.demand)) * 0.6;
+      const value = (4 + 6 * Math.log10(item.demand)) * (item.education ? 0.6 : 0.9);
       const parts = [
         extNeeded ? `🧩 eerst uitbreiding ${extNeeded.name} (${formatCredits(extNeeded.price)})` : null,
         needsLevel ? `plekken vol: level omhoog (${formatCredits(levelCost)})` : null,
-        `🎓 zorg dat iemand opgeleid is als ${item.education}`,
+        item.education ? `🎓 zorg dat iemand opgeleid is als ${item.education}` : null,
         `${item.demand}× gevraagd in meldingtypes`,
       ].filter(Boolean);
       steps.push({
@@ -7892,6 +7904,10 @@ ${rows
   const POLICE_HQ_EXTENSIONS =
     '2e OvD-P 40.000 · Waterwerper 100.000 · Drone Team 100.000 · Arrestantenvervoer (DB-AV) 100.000 · ME Sectie 100.000 · ME 2e Sectie 100.000 · ME Aanhoudingseenheid 100.000 · Hondenbrigade 100.000 · Bereden Brigade 100.000 · Arrestatieteam 200.000';
 
+  // Police head office vehicles (prices from the shop, Dec 2026)
+  const POLICE_HQ_VEHICLES =
+    '10.000: OvD-P, ME Commandovoertuig, ME Flex, DB Hondengeleider, AT-C, AT-O, DAT-NH · 8.000: DA Hondengeleider · 15.000: AT-M, BB-A · 20.000: DB-AV, ME-AE · 35.000: VW-BB · 50.000: Waterwerper · 60.000: DB-DRONE';
+
   const AMBULANCE_COSTS = {
     vehicles: [
       ['Ambulance / B-ambulance / MC-Ambulance', '5.000', 'de basis'],
@@ -7913,6 +7929,7 @@ ${rows
       ${EXPANSION_COSTS.vehicles.map(([n, p, note]) => `• <b>${escapeHtml(n)}</b> ${p} <span class="text-muted">(${escapeHtml(note)})</span>`).join('<br>')}<br>
       <span class="text-muted">Uitbreidingen: ${escapeHtml(EXPANSION_COSTS.extensions)}.</span><br>
       <span class="text-muted">Politie hoofdbureau, uitbreidingen: ${escapeHtml(POLICE_HQ_EXTENSIONS)}.</span><br>
+      <span class="text-muted">Politie hoofdbureau, voertuigen: ${escapeHtml(POLICE_HQ_VEHICLES)}.</span><br>
       <b>Per ambulancestandplaats</b> (level omhoog kost hetzelfde als bij politie):<br>
       ${AMBULANCE_COSTS.vehicles.map(([n, p, note]) => `• <b>${escapeHtml(n)}</b> ${p} <span class="text-muted">(${escapeHtml(note)})</span>`).join('<br>')}<br>
       <span class="text-muted">Uitbreidingen: ${escapeHtml(AMBULANCE_COSTS.extensions)}.</span></small>`;

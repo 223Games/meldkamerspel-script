@@ -25,6 +25,10 @@
   const POLICE_HQ_EXTENSIONS =
     '2e OvD-P 40.000 · Waterwerper 100.000 · Drone Team 100.000 · Arrestantenvervoer (DB-AV) 100.000 · ME Sectie 100.000 · ME 2e Sectie 100.000 · ME Aanhoudingseenheid 100.000 · Hondenbrigade 100.000 · Bereden Brigade 100.000 · Arrestatieteam 200.000';
 
+  // Police head office vehicles (prices from the shop, Dec 2026)
+  const POLICE_HQ_VEHICLES =
+    '10.000: OvD-P, ME Commandovoertuig, ME Flex, DB Hondengeleider, AT-C, AT-O, DAT-NH · 8.000: DA Hondengeleider · 15.000: AT-M, BB-A · 20.000: DB-AV, ME-AE · 35.000: VW-BB · 50.000: Waterwerper · 60.000: DB-DRONE';
+
   const AMBULANCE_COSTS = {
     vehicles: [
       ['Ambulance / B-ambulance / MC-Ambulance', '5.000', 'de basis'],
@@ -46,6 +50,7 @@
       ${EXPANSION_COSTS.vehicles.map(([n, p, note]) => `• <b>${escapeHtml(n)}</b> ${p} <span class="text-muted">(${escapeHtml(note)})</span>`).join('<br>')}<br>
       <span class="text-muted">Uitbreidingen: ${escapeHtml(EXPANSION_COSTS.extensions)}.</span><br>
       <span class="text-muted">Politie hoofdbureau, uitbreidingen: ${escapeHtml(POLICE_HQ_EXTENSIONS)}.</span><br>
+      <span class="text-muted">Politie hoofdbureau, voertuigen: ${escapeHtml(POLICE_HQ_VEHICLES)}.</span><br>
       <b>Per ambulancestandplaats</b> (level omhoog kost hetzelfde als bij politie):<br>
       ${AMBULANCE_COSTS.vehicles.map(([n, p, note]) => `• <b>${escapeHtml(n)}</b> ${p} <span class="text-muted">(${escapeHtml(note)})</span>`).join('<br>')}<br>
       <span class="text-muted">Uitbreidingen: ${escapeHtml(AMBULANCE_COSTS.extensions)}.</span></small>`;

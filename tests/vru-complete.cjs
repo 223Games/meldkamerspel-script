@@ -214,9 +214,15 @@ const checks = {
     const siv = none.steps.find((s) => /SIV-P/.test(s.action));
     const sivExt = withExt.steps.find((s) => /SIV-P/.test(s.action));
     const ggb = none.steps.find((s) => /GGB/.test(s.action));
+    const hq = { id: 9, caption: 'POL ME Hoofdbureau', building_type: 11, level: 0, extensions: [] };
+    const hqSteps = w.__mks.policeAmbulanceSpecials([hq], [{ building_id: 9, caption: 'POL ME-01 OVD-P' }]).steps;
+    const hqExt = w.__mks.policeAmbulanceSpecials([{ ...hq, extensions: [{ type_id: 0 }] }], [{ building_id: 9, caption: 'POL ME-01 OVD-P' }]).steps.find((s) => /OvD-P/.test(s.action));
+    const hqTwo = w.__mks.policeAmbulanceSpecials([hq], [{ building_id: 9, caption: 'POL ME-01 OVD-P' }, { building_id: 9, caption: 'POL ME-02 OVD-P' }]).steps;
+    const hqOk = hqSteps.find((s) => /OvD-P/.test(s.action))?.cost === 50000 && hqExt?.cost === 10000 && !hqTwo.some((s) => /OvD-P/.test(s.action))
+      && hqSteps.find((s) => /Waterwerper/.test(s.action))?.cost === 150000 && hqSteps.find((s) => /Hondenbrigade/.test(s.action))?.cost === 118000 && hqSteps.find((s) => /Arrestatieteam/.test(s.action))?.cost === 235000;
     const voa = none.steps.find((s) => /DB-VOA/.test(s.action));
     const nht = none.steps.find((s) => /NHT/.test(s.action));
-    return !!voa && !/eerst uitbreiding/.test(voa.why) && !!nht && !/eerst uitbreiding/.test(nht.why) && !!siv && siv.cost === 135000 && /LE-Dienst/.test(siv.why) && !!sivExt && sivExt.cost === 35000 && !!ggb && ggb.cost === 245000
+    return hqOk && !!voa && !/eerst uitbreiding/.test(voa.why) && !!nht && !/eerst uitbreiding/.test(nht.why) && !!siv && siv.cost === 135000 && /LE-Dienst/.test(siv.why) && !!sivExt && sivExt.cost === 35000 && !!ggb && ggb.cost === 245000
       && none.blocked.some((x) => x.item.id === 'ovdg') && none.steps.some((s) => /Berger-G/.test(s.action)) && !owned.steps.some((s) => /SIV-P/.test(s.action));
   })(),
   allExtensions: (() => {
