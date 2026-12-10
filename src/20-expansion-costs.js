@@ -7,8 +7,8 @@
    * Costs read from the game itself (building page of a police bureau, Dec 2026). Vehicle slots: a new bureau holds 1 vehicle;
    * "level" adds more (Groot politiebureau +10 slots, only 1 per 10 bureaus).
    */
+  const LEVEL_PRICE_TEXT = 'level 0→1 10.000 · 1→2 50.000 · daarna 100.000 per level (voor alle gebouwen)';
   const EXPANSION_COSTS = {
-    levels: [['1', 10000], ['2', 50000], ['3', 150000], ['4', 250000], ['5', 350000], ['6', 450000]],
     vehicles: [
       ['DA Noodhulp / DB Noodhulp / NH-O', '5.000 – 6.000', 'politieauto, de basis'],
       ['DB-Bike', '8.000', 'vanaf 6 bureaus, opleiding Biketeam'],
@@ -46,7 +46,7 @@
     const wrap = document.createElement('div');
     wrap.innerHTML = `<small>
       <b>Per politiebureau verder uitbreiden</b> (kosten uit het spel):<br>
-      Level omhoog (meer voertuigplekken): ${EXPANSION_COSTS.levels.map(([l, c]) => `level ${l} ${formatCredits(c)}`).join(' · ')}<br>
+      Level omhoog (meer voertuigplekken): ${LEVEL_PRICE_TEXT}<br>
       ${EXPANSION_COSTS.vehicles.map(([n, p, note]) => `• <b>${escapeHtml(n)}</b> ${p} <span class="text-muted">(${escapeHtml(note)})</span>`).join('<br>')}<br>
       <span class="text-muted">Uitbreidingen: ${escapeHtml(EXPANSION_COSTS.extensions)}.</span><br>
       <span class="text-muted">Politie hoofdbureau, uitbreidingen: ${escapeHtml(POLICE_HQ_EXTENSIONS)}.</span><br>
@@ -67,8 +67,7 @@
       .map((b) => {
         const count = vehicles.filter((v) => v.building_id === b.id).length;
         const slots = (b.level || 0) + 1;
-        const next = EXPANSION_COSTS.levels[b.level || 0];
-        return { b, count, slots, cost: next ? next[1] : 0 };
+        return { b, count, slots, cost: levelStepPrice(b.level || 0) };
       })
       .filter((r) => r.cost && r.count >= r.slots);
   }
@@ -109,7 +108,7 @@
       block(
         'police',
         '🚓 Politie',
-        `Level omhoog: ${EXPANSION_COSTS.levels.map(([l, c]) => `level ${l} ${formatCredits(c)}`).join(' · ')}<br>${list(EXPANSION_COSTS.vehicles)}<br><span class="text-muted">Uitbreidingen: ${escapeHtml(EXPANSION_COSTS.extensions)}.</span><br><span class="text-muted">Hoofdbureau, uitbreidingen: ${escapeHtml(POLICE_HQ_EXTENSIONS)}.</span><br><span class="text-muted">Hoofdbureau, voertuigen: ${escapeHtml(POLICE_HQ_VEHICLES)}.</span><br><span class="text-muted">Politieacademie: ${formatCredits(500000)}.</span>`,
+        `Level omhoog: ${LEVEL_PRICE_TEXT}<br>${list(EXPANSION_COSTS.vehicles)}<br><span class="text-muted">Uitbreidingen: ${escapeHtml(EXPANSION_COSTS.extensions)}.</span><br><span class="text-muted">Hoofdbureau, uitbreidingen: ${escapeHtml(POLICE_HQ_EXTENSIONS)}.</span><br><span class="text-muted">Hoofdbureau, voertuigen: ${escapeHtml(POLICE_HQ_VEHICLES)}.</span><br><span class="text-muted">Politieacademie: ${formatCredits(500000)}.</span>`,
       ) +
       block('ambulance', '🚑 Ambulance', `${list(AMBULANCE_COSTS.vehicles)}<br><span class="text-muted">Uitbreidingen: ${escapeHtml(AMBULANCE_COSTS.extensions)}.</span><br><span class="text-muted">Medische faculteit: ${formatCredits(500000)}.</span>`);
     return wrap;

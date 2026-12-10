@@ -111,11 +111,11 @@
       // Cheapest host: missing extension + (when its parking is full) the next level; ties go to the higher level
       const hostCost = (b) =>
         (item.ext && !hasExt(b, item.ext.typeId) ? item.ext.price : 0) +
-        (!item.ownSlot && slotsFree(b) === 0 ? EXPANSION_COSTS.levels[(b.level || 0) + (extra[b.id] || 0)]?.[1] || 0 : 0);
+        (!item.ownSlot && slotsFree(b) === 0 ? levelStepPrice((b.level || 0) + (extra[b.id] || 0)) : 0);
       const best = [...candidates].sort((a, b) => hostCost(a) - hostCost(b) || (b.level || 0) - (a.level || 0))[0];
       const extNeeded = item.ext && !hasExt(best, item.ext.typeId) ? item.ext : null;
       const needsLevel = !item.ownSlot && slotsFree(best) === 0;
-      const levelCost = needsLevel ? EXPANSION_COSTS.levels[(best.level || 0) + (extra[best.id] || 0)]?.[1] || 0 : 0;
+      const levelCost = needsLevel ? levelStepPrice((best.level || 0) + (extra[best.id] || 0)) : 0;
       if (needsLevel) extra[best.id] = (extra[best.id] || 0) + 1;
       if (!item.ownSlot) used[best.id] = (used[best.id] || 0) + 1;
       if (extNeeded) plannedExt.add(`${best.id}:${extNeeded.typeId}`);

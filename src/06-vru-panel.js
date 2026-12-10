@@ -18,7 +18,6 @@
     return Math.round(small ? normal / 2 : normal);
   };
   const countFireStations = (buildings) => buildings.filter((b) => b.building_type === BUILDING.FIRE).length;
-  const LEVEL_STEP_PRICES = [10000, 50000, 100000, 100000, 100000]; // level n -> n+1
 
   // How often a vehicle kind is needed in your fire missions (share of mission types)
   const NEED_WEIGHT = { AL: 34, OvD: 17, HV: 12, WT: 7, TS: 3, NB: 3, TST: 3, WO: 2, SB: 1, AB: 1, SW: 1 };
@@ -61,7 +60,7 @@
         const firstExt = firstSpecialist ? missingExtensions({ extensions: [] }, [firstSpecialist[1]]) : [];
         const cost =
           nextStationPrice +
-          (firstSpecialist ? LEVEL_STEP_PRICES[0] + (VEHICLE_PRICES[firstSpecialist[1]] || DEFAULT_VEHICLE_PRICE) : 0) +
+          (firstSpecialist ? levelStepPrice(0) + (VEHICLE_PRICES[firstSpecialist[1]] || DEFAULT_VEHICLE_PRICE) : 0) +
           firstExt.reduce((s, e) => s + e.price, 0);
         return { code, name: VRU_STATIONS[code][0], specialists, score, priority, cost };
       })
@@ -95,7 +94,7 @@
     const free = Math.max(0, slots - own.length);
     const levelsNeeded = Math.max(0, own.length + missing.length - slots);
     let levelCost = 0;
-    for (let l = building.level; l < building.level + levelsNeeded; l++) levelCost += LEVEL_STEP_PRICES[Math.min(l, 4)];
+    for (let l = building.level; l < building.level + levelsNeeded; l++) levelCost += levelStepPrice(l);
     const vehicleCost = missing.reduce((s, [, t]) => s + (VEHICLE_PRICES[t] || DEFAULT_VEHICLE_PRICE), 0);
     const exts = missingExtensions(building, missing.map(([, t]) => t));
     const extCost = exts.reduce((s, e) => s + e.price, 0);
@@ -824,7 +823,7 @@
           .reduce((c, [, t]) => c + (VEHICLE_PRICES[t] || DEFAULT_VEHICLE_PRICE), 0);
         const levels = VRU_STATIONS[s.code][1].length - 1;
         let levelCost = 0;
-        for (let l = 0; l < levels; l++) levelCost += LEVEL_STEP_PRICES[Math.min(l, 4)];
+        for (let l = 0; l < levels; l++) levelCost += levelStepPrice(l);
         const extCost = missingExtensions({ extensions: [] }, VRU_STATIONS[s.code][1].slice(1).map(([, tp]) => tp)).reduce((c, e) => c + e.price, 0);
         return n + stationBuildPrice(existingStations + i) + vehiclesCost + levelCost + extCost; // every station raises the next price
       }, 0);

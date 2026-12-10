@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.78.1
+// @version      7.79.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -232,6 +232,14 @@
     NOT_AVAILABLE: 6,
     TRANSPORTING: 7,
   };
+
+  /**
+   * Price to raise a building ONE level ("Uitbouwen"), read from the game's expand pages in Dec 2026 for fire, police and
+   * ambulance alike: level 0 -> 1 is 10.000, 1 -> 2 is 50.000, from level 2 on a flat 100.000 per level (buying several
+   * levels at once is just n x 100.000).
+   */
+  const LEVEL_STEP_PRICES = [10000, 50000, 100000];
+  const levelStepPrice = (level) => LEVEL_STEP_PRICES[Math.min(Math.max(level || 0, 0), LEVEL_STEP_PRICES.length - 1)];
 
   /** `vehicle_type` ids we rely on. */
   const VEHICLE_TYPE = { AMBULANCE: 16, DA_NOODHULP: 22 };
@@ -2565,7 +2573,6 @@
     return Math.round(small ? normal / 2 : normal);
   };
   const countFireStations = (buildings) => buildings.filter((b) => b.building_type === BUILDING.FIRE).length;
-  const LEVEL_STEP_PRICES = [10000, 50000, 100000, 100000, 100000]; // level n -> n+1
 
   // How often a vehicle kind is needed in your fire missions (share of mission types)
   const NEED_WEIGHT = { AL: 34, OvD: 17, HV: 12, WT: 7, TS: 3, NB: 3, TST: 3, WO: 2, SB: 1, AB: 1, SW: 1 };
@@ -2608,7 +2615,7 @@
         const firstExt = firstSpecialist ? missingExtensions({ extensions: [] }, [firstSpecialist[1]]) : [];
         const cost =
           nextStationPrice +
-          (firstSpecialist ? LEVEL_STEP_PRICES[0] + (VEHICLE_PRICES[firstSpecialist[1]] || DEFAULT_VEHICLE_PRICE) : 0) +
+          (firstSpecialist ? levelStepPrice(0) + (VEHICLE_PRICES[firstSpecialist[1]] || DEFAULT_VEHICLE_PRICE) : 0) +
           firstExt.reduce((s, e) => s + e.price, 0);
         return { code, name: VRU_STATIONS[code][0], specialists, score, priority, cost };
       })
@@ -2642,7 +2649,7 @@
     const free = Math.max(0, slots - own.length);
     const levelsNeeded = Math.max(0, own.length + missing.length - slots);
     let levelCost = 0;
-    for (let l = building.level; l < building.level + levelsNeeded; l++) levelCost += LEVEL_STEP_PRICES[Math.min(l, 4)];
+    for (let l = building.level; l < building.level + levelsNeeded; l++) levelCost += levelStepPrice(l);
     const vehicleCost = missing.reduce((s, [, t]) => s + (VEHICLE_PRICES[t] || DEFAULT_VEHICLE_PRICE), 0);
     const exts = missingExtensions(building, missing.map(([, t]) => t));
     const extCost = exts.reduce((s, e) => s + e.price, 0);
@@ -3371,7 +3378,7 @@
           .reduce((c, [, t]) => c + (VEHICLE_PRICES[t] || DEFAULT_VEHICLE_PRICE), 0);
         const levels = VRU_STATIONS[s.code][1].length - 1;
         let levelCost = 0;
-        for (let l = 0; l < levels; l++) levelCost += LEVEL_STEP_PRICES[Math.min(l, 4)];
+        for (let l = 0; l < levels; l++) levelCost += levelStepPrice(l);
         const extCost = missingExtensions({ extensions: [] }, VRU_STATIONS[s.code][1].slice(1).map(([, tp]) => tp)).reduce((c, e) => c + e.price, 0);
         return n + stationBuildPrice(existingStations + i) + vehiclesCost + levelCost + extCost; // every station raises the next price
       }, 0);
@@ -4211,9 +4218,7 @@
   /* ------------------------------------------------------------------ */
   /* Development plan: upgrades, purchases, new stations + personnel     */
   /* ------------------------------------------------------------------ */
-
   // Price of one level step (measured on the expand pages, Nov 2026)
-  const levelStepPrice = (level) => (level === 0 ? 10000 : level === 1 ? 50000 : 100000);
   const maxLevel = (building) => (building.small_building ? 5 : 23);
   // How valuable a vehicle kind is: share of your fire missions that need it (SW serves as water tanker)
   const PLAN_WEIGHT = { ...NEED_WEIGHT, SW: NEED_WEIGHT.WT };
@@ -7307,7 +7312,7 @@ ${rows
         if (key === 'me') return;
         const count = vehicles.filter((v) => v.building_id === b.id).length;
         const slots = (b.level || 0) + 1;
-        const levelCost = EXPANSION_COSTS.levels[b.level || 0]?.[1] || 0;
+        const levelCost = levelStepPrice(b.level || 0);
         const icon = key === 'police' ? '🚔' : '🚑';
         const what = key === 'police' ? 'DA Noodhulp' : 'Ambulance';
         // A car needs a crew of 2 on top of the crews of the cars already there (unknown count = no gate)
@@ -7544,11 +7549,11 @@ ${rows
       // Cheapest host: missing extension + (when its parking is full) the next level; ties go to the higher level
       const hostCost = (b) =>
         (item.ext && !hasExt(b, item.ext.typeId) ? item.ext.price : 0) +
-        (!item.ownSlot && slotsFree(b) === 0 ? EXPANSION_COSTS.levels[(b.level || 0) + (extra[b.id] || 0)]?.[1] || 0 : 0);
+        (!item.ownSlot && slotsFree(b) === 0 ? levelStepPrice((b.level || 0) + (extra[b.id] || 0)) : 0);
       const best = [...candidates].sort((a, b) => hostCost(a) - hostCost(b) || (b.level || 0) - (a.level || 0))[0];
       const extNeeded = item.ext && !hasExt(best, item.ext.typeId) ? item.ext : null;
       const needsLevel = !item.ownSlot && slotsFree(best) === 0;
-      const levelCost = needsLevel ? EXPANSION_COSTS.levels[(best.level || 0) + (extra[best.id] || 0)]?.[1] || 0 : 0;
+      const levelCost = needsLevel ? levelStepPrice((best.level || 0) + (extra[best.id] || 0)) : 0;
       if (needsLevel) extra[best.id] = (extra[best.id] || 0) + 1;
       if (!item.ownSlot) used[best.id] = (used[best.id] || 0) + 1;
       if (extNeeded) plannedExt.add(`${best.id}:${extNeeded.typeId}`);
@@ -8057,8 +8062,8 @@ ${rows
    * Costs read from the game itself (building page of a police bureau, Dec 2026). Vehicle slots: a new bureau holds 1 vehicle;
    * "level" adds more (Groot politiebureau +10 slots, only 1 per 10 bureaus).
    */
+  const LEVEL_PRICE_TEXT = 'level 0→1 10.000 · 1→2 50.000 · daarna 100.000 per level (voor alle gebouwen)';
   const EXPANSION_COSTS = {
-    levels: [['1', 10000], ['2', 50000], ['3', 150000], ['4', 250000], ['5', 350000], ['6', 450000]],
     vehicles: [
       ['DA Noodhulp / DB Noodhulp / NH-O', '5.000 – 6.000', 'politieauto, de basis'],
       ['DB-Bike', '8.000', 'vanaf 6 bureaus, opleiding Biketeam'],
@@ -8096,7 +8101,7 @@ ${rows
     const wrap = document.createElement('div');
     wrap.innerHTML = `<small>
       <b>Per politiebureau verder uitbreiden</b> (kosten uit het spel):<br>
-      Level omhoog (meer voertuigplekken): ${EXPANSION_COSTS.levels.map(([l, c]) => `level ${l} ${formatCredits(c)}`).join(' · ')}<br>
+      Level omhoog (meer voertuigplekken): ${LEVEL_PRICE_TEXT}<br>
       ${EXPANSION_COSTS.vehicles.map(([n, p, note]) => `• <b>${escapeHtml(n)}</b> ${p} <span class="text-muted">(${escapeHtml(note)})</span>`).join('<br>')}<br>
       <span class="text-muted">Uitbreidingen: ${escapeHtml(EXPANSION_COSTS.extensions)}.</span><br>
       <span class="text-muted">Politie hoofdbureau, uitbreidingen: ${escapeHtml(POLICE_HQ_EXTENSIONS)}.</span><br>
@@ -8117,8 +8122,7 @@ ${rows
       .map((b) => {
         const count = vehicles.filter((v) => v.building_id === b.id).length;
         const slots = (b.level || 0) + 1;
-        const next = EXPANSION_COSTS.levels[b.level || 0];
-        return { b, count, slots, cost: next ? next[1] : 0 };
+        return { b, count, slots, cost: levelStepPrice(b.level || 0) };
       })
       .filter((r) => r.cost && r.count >= r.slots);
   }
@@ -8159,7 +8163,7 @@ ${rows
       block(
         'police',
         '🚓 Politie',
-        `Level omhoog: ${EXPANSION_COSTS.levels.map(([l, c]) => `level ${l} ${formatCredits(c)}`).join(' · ')}<br>${list(EXPANSION_COSTS.vehicles)}<br><span class="text-muted">Uitbreidingen: ${escapeHtml(EXPANSION_COSTS.extensions)}.</span><br><span class="text-muted">Hoofdbureau, uitbreidingen: ${escapeHtml(POLICE_HQ_EXTENSIONS)}.</span><br><span class="text-muted">Hoofdbureau, voertuigen: ${escapeHtml(POLICE_HQ_VEHICLES)}.</span><br><span class="text-muted">Politieacademie: ${formatCredits(500000)}.</span>`,
+        `Level omhoog: ${LEVEL_PRICE_TEXT}<br>${list(EXPANSION_COSTS.vehicles)}<br><span class="text-muted">Uitbreidingen: ${escapeHtml(EXPANSION_COSTS.extensions)}.</span><br><span class="text-muted">Hoofdbureau, uitbreidingen: ${escapeHtml(POLICE_HQ_EXTENSIONS)}.</span><br><span class="text-muted">Hoofdbureau, voertuigen: ${escapeHtml(POLICE_HQ_VEHICLES)}.</span><br><span class="text-muted">Politieacademie: ${formatCredits(500000)}.</span>`,
       ) +
       block('ambulance', '🚑 Ambulance', `${list(AMBULANCE_COSTS.vehicles)}<br><span class="text-muted">Uitbreidingen: ${escapeHtml(AMBULANCE_COSTS.extensions)}.</span><br><span class="text-muted">Medische faculteit: ${formatCredits(500000)}.</span>`);
     return wrap;

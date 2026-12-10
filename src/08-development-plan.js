@@ -1,9 +1,7 @@
   /* ------------------------------------------------------------------ */
   /* Development plan: upgrades, purchases, new stations + personnel     */
   /* ------------------------------------------------------------------ */
-
   // Price of one level step (measured on the expand pages, Nov 2026)
-  const levelStepPrice = (level) => (level === 0 ? 10000 : level === 1 ? 50000 : 100000);
   const maxLevel = (building) => (building.small_building ? 5 : 23);
   // How valuable a vehicle kind is: share of your fire missions that need it (SW serves as water tanker)
   const PLAN_WEIGHT = { ...NEED_WEIGHT, SW: NEED_WEIGHT.WT };

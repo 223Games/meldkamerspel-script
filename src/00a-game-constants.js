@@ -44,6 +44,14 @@
     TRANSPORTING: 7,
   };
 
+  /**
+   * Price to raise a building ONE level ("Uitbouwen"), read from the game's expand pages in Dec 2026 for fire, police and
+   * ambulance alike: level 0 -> 1 is 10.000, 1 -> 2 is 50.000, from level 2 on a flat 100.000 per level (buying several
+   * levels at once is just n x 100.000).
+   */
+  const LEVEL_STEP_PRICES = [10000, 50000, 100000];
+  const levelStepPrice = (level) => LEVEL_STEP_PRICES[Math.min(Math.max(level || 0, 0), LEVEL_STEP_PRICES.length - 1)];
+
   /** `vehicle_type` ids we rely on. */
   const VEHICLE_TYPE = { AMBULANCE: 16, DA_NOODHULP: 22 };
 

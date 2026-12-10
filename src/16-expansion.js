@@ -214,7 +214,7 @@
         if (key === 'me') return;
         const count = vehicles.filter((v) => v.building_id === b.id).length;
         const slots = (b.level || 0) + 1;
-        const levelCost = EXPANSION_COSTS.levels[b.level || 0]?.[1] || 0;
+        const levelCost = levelStepPrice(b.level || 0);
         const icon = key === 'police' ? '🚔' : '🚑';
         const what = key === 'police' ? 'DA Noodhulp' : 'Ambulance';
         // A car needs a crew of 2 on top of the crews of the cars already there (unknown count = no gate)
