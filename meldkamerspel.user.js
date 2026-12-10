@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.76.0
+// @version      7.76.1
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -7537,10 +7537,11 @@ ${rows
         row.reason = 'eerst Berger-K (uitbreiding) op een bureau';
         return;
       }
-      const best = [...candidates].sort(
-        (a, b) =>
-          Number(!!item.ext && hasExt(b, item.ext.typeId)) - Number(!!item.ext && hasExt(a, item.ext.typeId)) || slotsFree(b) - slotsFree(a) || (b.level || 0) - (a.level || 0)
-      )[0];
+      // Cheapest host: missing extension + (when its parking is full) the next level; ties go to the higher level
+      const hostCost = (b) =>
+        (item.ext && !hasExt(b, item.ext.typeId) ? item.ext.price : 0) +
+        (!item.ownSlot && slotsFree(b) === 0 ? EXPANSION_COSTS.levels[(b.level || 0) + (extra[b.id] || 0)]?.[1] || 0 : 0);
+      const best = [...candidates].sort((a, b) => hostCost(a) - hostCost(b) || (b.level || 0) - (a.level || 0))[0];
       const extNeeded = item.ext && !hasExt(best, item.ext.typeId) ? item.ext : null;
       const needsLevel = !item.ownSlot && slotsFree(best) === 0;
       const levelCost = needsLevel ? EXPANSION_COSTS.levels[(best.level || 0) + (extra[best.id] || 0)]?.[1] || 0 : 0;
