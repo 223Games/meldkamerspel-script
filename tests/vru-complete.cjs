@@ -214,8 +214,10 @@ const checks = {
     const siv = none.steps.find((s) => /SIV-P/.test(s.action));
     const sivExt = withExt.steps.find((s) => /SIV-P/.test(s.action));
     const ggb = none.steps.find((s) => /GGB/.test(s.action));
-    return !!siv && siv.cost === 135000 && /LE-Dienst/.test(siv.why) && !!sivExt && sivExt.cost === 35000 && !!ggb && ggb.cost === 245000
-      && none.blocked.some((x) => x.item.id === 'ovdg') && none.blocked.some((x) => x.item.id === 'bergerg') && !owned.steps.some((s) => /SIV-P/.test(s.action));
+    const voa = none.steps.find((s) => /DB-VOA/.test(s.action));
+    const nht = none.steps.find((s) => /NHT/.test(s.action));
+    return !!voa && !/eerst uitbreiding/.test(voa.why) && !!nht && !/eerst uitbreiding/.test(nht.why) && !!siv && siv.cost === 135000 && /LE-Dienst/.test(siv.why) && !!sivExt && sivExt.cost === 35000 && !!ggb && ggb.cost === 245000
+      && none.blocked.some((x) => x.item.id === 'ovdg') && none.steps.some((s) => /Berger-G/.test(s.action)) && !owned.steps.some((s) => /SIV-P/.test(s.action));
   })(),
   allExtensions: (() => {
     const f = (label) => w.__mks.extensionForVehicle({ label })?.typeId ?? null;

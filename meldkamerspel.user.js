@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.72.0
+// @version      7.72.1
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -7426,8 +7426,12 @@ ${rows
     const steps = [];
     const blocked = [];
     const groups = { police: buildings.filter((b) => POLICE_SHOP_TYPES.includes(b.building_type)), ambulance: buildings.filter((b) => AMBULANCE_SHOP_TYPES.includes(b.building_type)) };
-    const hasExt = (b, typeId) => (b.extensions || []).some((e) => e.type_id === typeId);
-    const slotsFree = (b) => Math.max(0, (b.level || 0) + 1 - vehicles.filter((v) => v.building_id === b.id).length);
+    // Earlier items in this list already pay for an extension / level on the same building: do not charge it twice
+    const plannedExt = new Set();
+    const used = {};
+    const extra = {};
+    const hasExt = (b, typeId) => (b.extensions || []).some((e) => e.type_id === typeId) || plannedExt.has(`${b.id}:${typeId}`);
+    const slotsFree = (b) => Math.max(0, (b.level || 0) + 1 + (extra[b.id] || 0) - vehicles.filter((v) => v.building_id === b.id).length - (used[b.id] || 0));
     POLICE_AMBULANCE_SPECIALS.forEach((item) => {
       const posts = groups[item.cat];
       if (!posts.length) return;
@@ -7448,7 +7452,10 @@ ${rows
       )[0];
       const extNeeded = item.ext && !hasExt(best, item.ext.typeId) ? item.ext : null;
       const needsLevel = slotsFree(best) === 0;
-      const levelCost = needsLevel ? EXPANSION_COSTS.levels[best.level || 0]?.[1] || 0 : 0;
+      const levelCost = needsLevel ? EXPANSION_COSTS.levels[(best.level || 0) + (extra[best.id] || 0)]?.[1] || 0 : 0;
+      if (needsLevel) extra[best.id] = (extra[best.id] || 0) + 1;
+      used[best.id] = (used[best.id] || 0) + 1;
+      if (extNeeded) plannedExt.add(`${best.id}:${extNeeded.typeId}`);
       const cost = item.price + (extNeeded?.price || 0) + levelCost;
       // Education cannot be checked for police/ambulance staff: the value is lowered a bit, and the step says what to arrange
       const value = (4 + 6 * Math.log10(item.demand)) * 0.6;
