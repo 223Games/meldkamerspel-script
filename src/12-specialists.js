@@ -65,16 +65,43 @@
    *    preferring stations that already have people with the needed education;
    * 3. no locations yet: the station with trained people, else none.
    */
-  // Station extensions the vehicle shop needs but the development plan does not track (verified live Dec 2026)
-  const STATION_EXTENSIONS = [{ typeId: 6, name: 'Waterongevallenbestrijding', price: 400000, match: /waterongeval|duik|\bWO\b/i, vehicleTypeIds: [33] },
+  // Fire-station extensions that unlock vehicles in the shop (ids + prices read live from the building page, Dec 2026).
+  // Rietkap / Veetakels / Blusrobot (26-28) are handled by the development plan's own extension steps.
+  const STATION_EXTENSIONS = [
+    { typeId: 6, name: 'Waterongevallenbestrijding', price: 400000, match: /waterongeval|duik|\bWO\b/i, vehicleTypeIds: [33], labels: ['WO', 'WOA', 'PM-OR', 'TS-OR'] },
+    { typeId: 8, name: 'Vliegtuigbrandbestrijding', price: 400000, match: /vliegtuig|crashtender/i, vehicleTypeIds: [], labels: ['CT', 'AFO/OSC'] },
+    { typeId: 13, name: 'Schuimblussing', price: 150000, match: null, vehicleTypeIds: [], labels: ['SB', 'SBA', 'SBH'] },
+    { typeId: 14, name: 'Signalisatie', price: 150000, match: null, vehicleTypeIds: [], labels: ['DA-SIG'] },
     // Not the plain NB / TST-NB engines (those need no extension), only the nature-fire specials
-    { typeId: 15, name: 'Natuurbrandbestrijding', price: 100000, match: /handcrew|DA-LA-NB|VW-NB|\bNBH\b/i, vehicleTypeIds: [] },
+    { typeId: 15, name: 'Natuurbrandbestrijding', price: 100000, match: /handcrew|DA-LA-NB|VW-NB|\bNBH\b/i, vehicleTypeIds: [], labels: ['DB-HANDCREW', 'DA-LA-NB', 'VW-NB', 'NBH'] },
+    { typeId: 16, name: 'Urban Search and Rescue', price: 150000, match: /USAR|speurhond/i, vehicleTypeIds: [], labels: ['DB-USAR', 'TS-USAR', 'VW-USAR', 'DM-USAR', 'QUAD-USAR', 'DB-SPEURHONDEN'] },
+    { typeId: 17, name: 'Specialisme Technische Hulpverlening', price: 150000, match: null, vehicleTypeIds: [], labels: ['TS-STH', 'HVH-STH'] },
+    { typeId: 20, name: 'Verzorgingseenheid', price: 150000, match: null, vehicleTypeIds: [], labels: ['DB-VZ', 'VZH'] },
+    { typeId: 21, name: 'Arbeidshygiëne', price: 150000, match: null, vehicleTypeIds: [], labels: ['DB-AH', 'VZH-AH'] },
+    { typeId: 22, name: 'Team Digitale Verkenning', price: 100000, match: null, vehicleTypeIds: [], labels: ['DB-TDV'] },
+    { typeId: 23, name: 'Industriële Brandbestrijding', price: 150000, match: null, vehicleTypeIds: [], labels: ['SB-BA', 'SB-IB', 'AS', 'TS-IB'] },
+    { typeId: 24, name: 'Incidentbestrijding Gevaarlijke Stoffen', price: 200000, match: null, vehicleTypeIds: [], labels: ['GSH', 'DB-GS', 'GPH', 'DB-GP', 'BOH-DC', 'TS-BO', 'DB-BO', 'GOH-DC', 'TS-GO', 'DB-GO'] },
+    { typeId: 25, name: 'Incidentenbestrijding spoor', price: 250000, match: null, vehicleTypeIds: [], labels: ['DB-ICB', 'OVD-ICB', 'VW-VZ-ICB', 'HA-ICB', 'GM-ICB', 'HSH-ICB', 'VW-HS', 'BM-VTHS', 'TS-SPOOR'] },
   ];
+
+  /** Vehicle label as the shop names it ("WO Waterongevallenvoertuig" → "WO"), upper case, one kind of dash. */
+  const normVehicleLabel = (s) => (String(s || '').trim().match(/^\S+(?:\s\([^)]*\))?/)?.[0] || '').toUpperCase().replace(/[–‐-]/g, '-');
+
+  /** The station extension a vehicle (label, name and/or type id) needs, or null. */
+  function extensionForVehicle(sp) {
+    const names = [sp.label, sp.name, sp.info?.name].filter(Boolean);
+    const norm = new Set(names.flatMap((n) => [normVehicleLabel(n), normVehicleLabel(n).replace(/\s*\(.*$/, '')]));
+    const typeId = sp.typeId ?? sp.shop?.typeId;
+    return (
+      STATION_EXTENSIONS.find(
+        (e) => (e.match && names.some((n) => e.match.test(n))) || (typeId != null && e.vehicleTypeIds.includes(typeId)) || e.labels.some((l) => norm.has(l))
+      ) || null
+    );
+  }
 
   /** The station extension this specialist still needs at `station` (null when it has it, or needs none). */
   function stationExtensionNeeded(sp, station) {
-    const name = sp.label || sp.name || sp.info?.name || '';
-    const ext = STATION_EXTENSIONS.find((e) => e.match.test(name) || (sp.typeId != null && e.vehicleTypeIds.includes(sp.typeId)));
+    const ext = extensionForVehicle(sp);
     if (!ext) return null;
     return (station.extensions || []).some((e) => e.type_id === ext.typeId) ? null : ext;
   }
@@ -85,7 +112,7 @@
    */
   function specialistHome(sp, stations, stationRows) {
     const base = specialistHomeBase(sp, stations, stationRows);
-    const ext = base.extension || STATION_EXTENSIONS.find((e) => e.match.test(sp.name) || (sp.shop?.typeId != null && e.vehicleTypeIds.includes(sp.shop.typeId))) || null;
+    const ext = base.extension || extensionForVehicle(sp);
     if (!ext) return base;
     const has = (st) => (st.extensions || []).some((e) => e.type_id === ext.typeId);
     if (base.station && has(base.station)) return { ...base, extension: null };

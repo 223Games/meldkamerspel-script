@@ -21,6 +21,10 @@
     extensions: 'Cel 25.000 (max 10) · Grote gevangenis 200.000 · Groot politiebureau 1.000.000 (+10 plekken) · LE-Dienst Infra 100.000 · Berger-K/G 150.000 · TEV 150.000',
   };
 
+  // Police head office (type 11) extensions, read from the building page (Dec 2026); prices in credits
+  const POLICE_HQ_EXTENSIONS =
+    '2e OvD-P 40.000 · Waterwerper 100.000 · Drone Team 100.000 · Arrestantenvervoer (DB-AV) 100.000 · ME Sectie 100.000 · ME 2e Sectie 100.000 · ME Aanhoudingseenheid 100.000 · Hondenbrigade 100.000 · Bereden Brigade 100.000 · Arrestatieteam 200.000';
+
   const AMBULANCE_COSTS = {
     vehicles: [
       ['Ambulance / B-ambulance / MC-Ambulance', '5.000', 'de basis'],
@@ -41,6 +45,7 @@
       Level omhoog (meer voertuigplekken): ${EXPANSION_COSTS.levels.map(([l, c]) => `level ${l} ${formatCredits(c)}`).join(' · ')}<br>
       ${EXPANSION_COSTS.vehicles.map(([n, p, note]) => `• <b>${escapeHtml(n)}</b> ${p} <span class="text-muted">(${escapeHtml(note)})</span>`).join('<br>')}<br>
       <span class="text-muted">Uitbreidingen: ${escapeHtml(EXPANSION_COSTS.extensions)}.</span><br>
+      <span class="text-muted">Politie hoofdbureau, uitbreidingen: ${escapeHtml(POLICE_HQ_EXTENSIONS)}.</span><br>
       <b>Per ambulancestandplaats</b> (level omhoog kost hetzelfde als bij politie):<br>
       ${AMBULANCE_COSTS.vehicles.map(([n, p, note]) => `• <b>${escapeHtml(n)}</b> ${p} <span class="text-muted">(${escapeHtml(note)})</span>`).join('<br>')}<br>
       <span class="text-muted">Uitbreidingen: ${escapeHtml(AMBULANCE_COSTS.extensions)}.</span></small>`;
