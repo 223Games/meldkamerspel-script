@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.74.0
+// @version      7.74.1
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -4555,7 +4555,8 @@
   }
 
   function mergePlans(fire, exp) {
-    const rank = (x) => x.value / x.cost;
+    // A step that waits for a building in progress goes to the back; one whose education cannot be checked ranks lower
+    const rank = (x) => (x.value / x.cost) * (x.waiting ? 0.05 : 1) * (x.eduUnverified ? 0.5 : 1);
     const expSorted = [...exp].sort((a, b) => rank(b) - rank(a));
     const out = [];
     let i = 0;
@@ -7492,7 +7493,7 @@ ${rows
         `${item.demand}× gevraagd in meldingtypes`,
       ].filter(Boolean);
       steps.push({
-        tier: 5, kind: 'special', waiting: !!pending, crewShort, value, cost, key: item.cat, icon: item.cat === 'police' ? '🚔' : '🚑', title: best.caption, b: best,
+        tier: 5, kind: 'special', eduUnverified: !!item.education, waiting: !!pending, crewShort, value, cost, key: item.cat, icon: item.cat === 'police' ? '🚔' : '🚑', title: best.caption, b: best,
         action: `${item.label} kopen`, why: parts.join(' · '), url: `/buildings/${best.id}`, typeId: null,
       });
     });

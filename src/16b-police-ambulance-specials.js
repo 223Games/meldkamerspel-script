@@ -100,7 +100,7 @@
         `${item.demand}× gevraagd in meldingtypes`,
       ].filter(Boolean);
       steps.push({
-        tier: 5, kind: 'special', waiting: !!pending, crewShort, value, cost, key: item.cat, icon: item.cat === 'police' ? '🚔' : '🚑', title: best.caption, b: best,
+        tier: 5, kind: 'special', eduUnverified: !!item.education, waiting: !!pending, crewShort, value, cost, key: item.cat, icon: item.cat === 'police' ? '🚔' : '🚑', title: best.caption, b: best,
         action: `${item.label} kopen`, why: parts.join(' · '), url: `/buildings/${best.id}`, typeId: null,
       });
     });

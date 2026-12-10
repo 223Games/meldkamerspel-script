@@ -376,7 +376,8 @@
   }
 
   function mergePlans(fire, exp) {
-    const rank = (x) => x.value / x.cost;
+    // A step that waits for a building in progress goes to the back; one whose education cannot be checked ranks lower
+    const rank = (x) => (x.value / x.cost) * (x.waiting ? 0.05 : 1) * (x.eduUnverified ? 0.5 : 1);
     const expSorted = [...exp].sort((a, b) => rank(b) - rank(a));
     const out = [];
     let i = 0;
