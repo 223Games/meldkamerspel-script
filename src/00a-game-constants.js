@@ -12,7 +12,9 @@
     HOSPITAL: 2,
     AMBULANCE_STATION: 3,
     FIRE_ACADEMY: 4, // NOT a hospital
+    MEDICAL_FACULTY: 7, // 'Universiteit Faculteit Geneeskunde' (500.000): the medical school of the build menu
     POLICE_STATION: 5,
+    POLICE_ACADEMY: 8, // 'Politie, Academie' (500.000)
     POLICE_HQ: 11,
     AMBULANCE_POST: 13, // VWS-post
     FIRE_SMALL: 17,

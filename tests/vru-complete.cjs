@@ -2,7 +2,7 @@
 const { JSDOM } = require('jsdom');
 const path = require('path');
 const code = require('fs').readFileSync(path.join(__dirname, '..', 'meldkamerspel.user.js'), 'utf8');
-const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, vehicleCategories, pickPrisonerLinks, isEscalated, missionValue, planFireRenames, learnSuffixes, missionPriority, sceneCounts, applyUrgency, initActivityBar, trackedInterval, activityNote, activityTasks, isUnstaffedPoliceMission, planAbandon, hopelessMissionIds, specialistHome, specialistReadiness, expansionSteps, stationExtensionNeeded, extensionForVehicle, policeAmbulanceSpecials };\n})();');
+const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, vehicleCategories, pickPrisonerLinks, isEscalated, missionValue, planFireRenames, learnSuffixes, missionPriority, sceneCounts, applyUrgency, initActivityBar, trackedInterval, activityNote, activityTasks, isUnstaffedPoliceMission, planAbandon, hopelessMissionIds, specialistHome, specialistReadiness, expansionSteps, stationExtensionNeeded, extensionForVehicle, policeAmbulanceSpecials, academySteps };\n})();');
 if (body === code) throw new Error('footer not found');
 const w = new JSDOM('<div id="mission_list"></div>', { url: 'https://www.meldkamerspel.com/', runScripts: 'outside-only' }).window;
 Object.assign(w, { GM_getValue: (k, d) => d, GM_setValue: () => {}, GM_registerMenuCommand: () => {}, GM_xmlhttpRequest: () => {}, unsafeWindow: w });
@@ -254,6 +254,17 @@ const checks = {
   recallScene: rcScene.length === 1 && rcScene[0].vehicles[0].atScene === true && rcPatients.length === 0 && rcAmb.length === 0,
   recallStuck: rc.length === 1 && rc[0].target.id === '2' && rc[0].vehicles[0].id === 501 && rc[0].vehicles[0].fromStuckOn.join() === 'platform_trucks' && rcNone.length === 0,
   planStepView: /POL 42/.test(v1.title) && v1.buttons.length === 1 && v1.buttons[0].textContent === 'Uitbouwen' && /09-48/.test(v2.title) && v2.buttons.length === 1,
+  academies: (() => {
+    const none = w.__mks.academySteps([]);
+    const pol = none.find((x) => x.typeId === 8);
+    const med = none.find((x) => x.typeId === 7);
+    const owned = w.__mks.academySteps([{ id: 9, building_type: 8 }]);
+    const ambPosts = Array.from({ length: 8 }, (_, i) => ({ id: 100 + i, building_type: 3 }));
+    const medMany = w.__mks.academySteps(ambPosts).find((x) => x.typeId === 7);
+    const viaExp = w.__mks.expansionSteps([], [{ id: 1, caption: 'AWB 09-111 X', building_type: 3, level: 1 }], [], 1e9, {}).filter((x) => x.typeId === 8 || x.typeId === 7);
+    return !!pol && !!med && pol.cost === 500000 && med.cost === 500000 && /Arnhemseweg 348/.test(pol.spot.addr) && /Heidelberglaan/.test(med.spot.addr) &&
+      pol.value > med.value && medMany.value > med.value && owned.length === 1 && owned[0].typeId === 7 && viaExp.length === 2 && /Noodhulpteam|NHT/.test(pol.why + med.why) === true;
+  })(),
   hospitalStep: !!hs && hs.cost === 200000 && hs.typeId === 2 && hs.value === 52 && !hsNone,
   pickHospital: w.__mks.pickHospitalLink(hospDoc) === '/vehicles/1/patient/4',
   pickOwnHospital: w.__mks.pickHospitalLink(hospDoc, new Set(['1'])) === '/vehicles/1/patient/1' && w.__mks.pickHospitalLink(hospDoc, new Set(['2'])) === '/vehicles/1/patient/4',

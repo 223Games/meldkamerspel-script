@@ -156,18 +156,19 @@
       }
     };
     select.addEventListener('change', () => apply(select.value === '' ? -1 : Number(select.value)));
-    const preHospital = storage.get('preselect_expansion');
-    if (preHospital && preHospital.typeId === 2 && !typeSelect.value) {
-      // Hospitals are not a VRU-corps building: just pick the type, name and a pin hint
+    // Buildings with one fixed real place (hospital, academies): pick the type, name and a pin hint
+    const preSingle = storage.get('preselect_expansion');
+    const single = preSingle && !typeSelect.value ? SINGLE_SPOT_BUILDS()[preSingle.typeId] : null;
+    if (single) {
       storage.set('preselect_expansion', null);
-      typeSelect.value = '2';
+      typeSelect.value = String(preSingle.typeId);
       typeSelect.dispatchEvent(new Event('change', { bubbles: true }));
-      if (!nameInput.value) nameInput.value = HOSPITAL_SPOT.name;
+      if (!nameInput.value) nameInput.value = single.buildingName;
       nameInput.dispatchEvent(new Event('change', { bubbles: true }));
       const note = document.createElement('div');
       note.className = 'form-group';
       note.style.cssText = 'background:#fff3cd;padding:6px 8px;border-radius:4px;color:#5c4400';
-      note.innerHTML = `🏥 <b>${escapeHtml(HOSPITAL_SPOT.name)}</b>: zet de pin op ${escapeHtml(HOSPITAL_SPOT.addr)}. Een eigen ziekenhuis bij Utrecht scheelt je ambulances elke rit tientallen kilometers.`;
+      note.innerHTML = `${single.icon} <b>${escapeHtml(single.spot.name)}</b>: zet de pin op ${escapeHtml(single.spot.addr)}. ${escapeHtml(single.note)}`;
       nameInput.closest('.form-group, div')?.before(note);
     }
     typeSelect.addEventListener('change', refresh);
@@ -182,6 +183,13 @@
 
   const HOSPITAL_PRICE = 200000; // build menu, Dec 2026
   const HOSPITAL_SPOT = { name: 'UMC Utrecht', addr: 'Heidelberglaan 100, Utrecht' };
+  /** typeId -> how the build form helps with buildings that have one fixed real place. */
+  const SINGLE_SPOT_BUILDS = () => ({
+    [BUILDING.HOSPITAL]: { icon: '🏥', spot: HOSPITAL_SPOT, buildingName: HOSPITAL_SPOT.name, note: 'Een eigen ziekenhuis bij Utrecht scheelt je ambulances elke rit tientallen kilometers.' },
+    ...Object.fromEntries(
+      ACADEMY_BUILDS.map((a) => [a.typeId, { icon: a.icon, spot: a.spot, buildingName: a.buildingName, note: 'Hier leid je de politie- of ambulance-opleidingen zelf op, zonder wachtrij van het team.' }]),
+    ),
+  });
   const EXPANSION_CAR_PRICE = 5000; // DA Noodhulp / Ambulance (read from the shop, Dec 2026)
 
   /**
@@ -233,6 +241,7 @@
       });
     }
     steps.push(...policeAmbulanceSpecials(buildings, vehicles).steps);
+    steps.push(...academySteps(buildings));
     const order = (a, b) => a.tier - b.tier || Number(!!a.crewShort) - Number(!!b.crewShort) || (a.key === b.key ? 0 : a.key === 'police' ? -1 : 1) || a.cost - b.cost;
     steps.sort(order);
     let sum = 0;

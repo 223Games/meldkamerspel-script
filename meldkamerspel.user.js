@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.74.1
+// @version      7.75.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -200,7 +200,9 @@
     HOSPITAL: 2,
     AMBULANCE_STATION: 3,
     FIRE_ACADEMY: 4, // NOT a hospital
+    MEDICAL_FACULTY: 7, // 'Universiteit Faculteit Geneeskunde' (500.000): the medical school of the build menu
     POLICE_STATION: 5,
+    POLICE_ACADEMY: 8, // 'Politie, Academie' (500.000)
     POLICE_HQ: 11,
     AMBULANCE_POST: 13, // VWS-post
     FIRE_SMALL: 17,
@@ -4551,7 +4553,7 @@
   /** Which unit a plan step belongs to: fire / police / ambulance (hospital steps count as ambulance). */
   function planStepCategory(step) {
     if (!String(step.kind).startsWith('exp-')) return 'fire';
-    return step.key === 'police' || step.key === 'me' ? 'police' : 'ambulance';
+    return step.key === 'police' || step.key === 'me' || step.key === 'police_academy' ? 'police' : 'ambulance';
   }
 
   function mergePlans(fire, exp) {
@@ -7218,18 +7220,19 @@ ${rows
       }
     };
     select.addEventListener('change', () => apply(select.value === '' ? -1 : Number(select.value)));
-    const preHospital = storage.get('preselect_expansion');
-    if (preHospital && preHospital.typeId === 2 && !typeSelect.value) {
-      // Hospitals are not a VRU-corps building: just pick the type, name and a pin hint
+    // Buildings with one fixed real place (hospital, academies): pick the type, name and a pin hint
+    const preSingle = storage.get('preselect_expansion');
+    const single = preSingle && !typeSelect.value ? SINGLE_SPOT_BUILDS()[preSingle.typeId] : null;
+    if (single) {
       storage.set('preselect_expansion', null);
-      typeSelect.value = '2';
+      typeSelect.value = String(preSingle.typeId);
       typeSelect.dispatchEvent(new Event('change', { bubbles: true }));
-      if (!nameInput.value) nameInput.value = HOSPITAL_SPOT.name;
+      if (!nameInput.value) nameInput.value = single.buildingName;
       nameInput.dispatchEvent(new Event('change', { bubbles: true }));
       const note = document.createElement('div');
       note.className = 'form-group';
       note.style.cssText = 'background:#fff3cd;padding:6px 8px;border-radius:4px;color:#5c4400';
-      note.innerHTML = `🏥 <b>${escapeHtml(HOSPITAL_SPOT.name)}</b>: zet de pin op ${escapeHtml(HOSPITAL_SPOT.addr)}. Een eigen ziekenhuis bij Utrecht scheelt je ambulances elke rit tientallen kilometers.`;
+      note.innerHTML = `${single.icon} <b>${escapeHtml(single.spot.name)}</b>: zet de pin op ${escapeHtml(single.spot.addr)}. ${escapeHtml(single.note)}`;
       nameInput.closest('.form-group, div')?.before(note);
     }
     typeSelect.addEventListener('change', refresh);
@@ -7244,6 +7247,13 @@ ${rows
 
   const HOSPITAL_PRICE = 200000; // build menu, Dec 2026
   const HOSPITAL_SPOT = { name: 'UMC Utrecht', addr: 'Heidelberglaan 100, Utrecht' };
+  /** typeId -> how the build form helps with buildings that have one fixed real place. */
+  const SINGLE_SPOT_BUILDS = () => ({
+    [BUILDING.HOSPITAL]: { icon: '🏥', spot: HOSPITAL_SPOT, buildingName: HOSPITAL_SPOT.name, note: 'Een eigen ziekenhuis bij Utrecht scheelt je ambulances elke rit tientallen kilometers.' },
+    ...Object.fromEntries(
+      ACADEMY_BUILDS.map((a) => [a.typeId, { icon: a.icon, spot: a.spot, buildingName: a.buildingName, note: 'Hier leid je de politie- of ambulance-opleidingen zelf op, zonder wachtrij van het team.' }]),
+    ),
+  });
   const EXPANSION_CAR_PRICE = 5000; // DA Noodhulp / Ambulance (read from the shop, Dec 2026)
 
   /**
@@ -7295,6 +7305,7 @@ ${rows
       });
     }
     steps.push(...policeAmbulanceSpecials(buildings, vehicles).steps);
+    steps.push(...academySteps(buildings));
     const order = (a, b) => a.tier - b.tier || Number(!!a.crewShort) - Number(!!b.crewShort) || (a.key === b.key ? 0 : a.key === 'police' ? -1 : 1) || a.cost - b.cost;
     steps.sort(order);
     let sum = 0;
@@ -7428,6 +7439,27 @@ ${rows
     { id: 'nht', crew: 4, cat: 'ambulance', label: 'NHT', re: /\bNHT\b/i, price: 15000, ext: { typeId: 1, name: 'Grootschalige Geneeskundige Bijstand', price: 200000 }, education: 'Noodhulpteam', demand: 600, ownSlot: true },
   ];
 
+  /**
+   * Which academy trains an education. Read from the fire academy's course list (Dec 2026): Berger Training, Noodhulpteam
+   * and Geneeskundige bijstandsverlener are fire-academy courses, so NHT/GGB/Berger need no new academy. Every other
+   * police / ambulance education needs the police academy or the medical school (the latter is an assumption: its course
+   * list cannot be seen before you own one).
+   */
+  const FIRE_ACADEMY_EDUCATION = /Berger Training|Noodhulpteam|Geneeskundige bijstand/i;
+  const academyOf = (item) => (!item.education ? null : FIRE_ACADEMY_EDUCATION.test(item.education) ? 'fire' : item.cat);
+
+  /** Real-world places of the two academies (politieacademie.nl: concern location Apeldoorn; UMC Utrecht as the region's medical faculty). */
+  const ACADEMY_BUILDS = [
+    {
+      key: 'police_academy', cat: 'police', typeId: BUILDING.POLICE_ACADEMY, price: 500000, icon: '🚔', label: 'Politieacademie',
+      spot: { name: 'Apeldoorn', addr: 'Arnhemseweg 348, 7334 AC Apeldoorn (hoofdlocatie Politieacademie)', calls: '' }, buildingName: 'POL Academie Apeldoorn',
+    },
+    {
+      key: 'ambulance_academy', cat: 'ambulance', typeId: BUILDING.MEDICAL_FACULTY, price: 500000, icon: '🚑', label: 'Universiteit Faculteit Geneeskunde',
+      spot: { name: 'UMC Utrecht', addr: 'Heidelberglaan 100, Utrecht (UMC Utrecht / Universiteit Utrecht)', calls: '' }, buildingName: 'AWB Academie UMC Utrecht',
+    },
+  ];
+
   const POLICE_SHOP_TYPES = [BUILDING.POLICE_STATION, BUILDING.POLICE_SMALL];
   const AMBULANCE_SHOP_TYPES = [BUILDING.AMBULANCE_STATION, BUILDING.AMBULANCE_POST];
 
@@ -7483,21 +7515,42 @@ ${rows
       const crewNeed = crewNow + (item.crew || 2);
       const crewShort = Number.isFinite(best.personal_count) && best.personal_count < crewNeed;
       // Education cannot be checked, and a pending extension blocks the purchase for days: both rank the step lower
-      const value = (4 + 6 * Math.log10(item.demand)) * (item.education ? 0.4 : 0.9) * (crewShort ? 0.5 : 1) * (pending ? 0.3 : 1);
+      const value = (4 + 6 * Math.log10(item.demand)) * (item.education ? (academyOf(item) === 'fire' ? 0.7 : 0.4) : 0.9) * (crewShort ? 0.5 : 1) * (pending ? 0.3 : 1);
       const parts = [
         pending ? `⏳ uitbreiding ${item.ext.name} wordt nog gebouwd (nog ±${waitDays} dag${waitDays === 1 ? '' : 'en'}): daarna pas kopen` : null,
         extNeeded ? `🧩 eerst uitbreiding ${extNeeded.name} (${formatCredits(extNeeded.price)})` : null,
         needsLevel ? `plekken vol: level omhoog (${formatCredits(levelCost)})` : null,
         crewShort ? `⚠️ personeel ${best.personal_count}, nodig ${crewNeed}: eerst werven` : null,
-        item.education ? `🎓 zorg dat iemand opgeleid is als ${item.education}` : null,
+        item.education ? (academyOf(item) === 'fire' ? `🎓 opleiding ${item.education}: volg je op je brandweeracademie` : `🎓 zorg dat iemand opgeleid is als ${item.education}${academyOf(item) === 'police' ? ' (Politieacademie)' : ' (medische faculteit)'}`) : null,
         `${item.demand}× gevraagd in meldingtypes`,
       ].filter(Boolean);
       steps.push({
-        tier: 5, kind: 'special', eduUnverified: !!item.education, waiting: !!pending, crewShort, value, cost, key: item.cat, icon: item.cat === 'police' ? '🚔' : '🚑', title: best.caption, b: best,
+        tier: 5, kind: 'special', eduUnverified: !!item.education && academyOf(item) !== 'fire', waiting: !!pending, crewShort, value, cost, key: item.cat, icon: item.cat === 'police' ? '🚔' : '🚑', title: best.caption, b: best,
         action: `${item.label} kopen`, why: parts.join(' · '), url: `/buildings/${best.id}`, typeId: null,
       });
     });
     return { steps, blocked };
+  }
+
+  /**
+   * Plan steps to build the police academy / medical school (pure). Worth = the mission types of the specials that need an
+   * education only that academy gives. Not offered once you own one. The ambulance one is damped until you have enough posts
+   * for the specials it unlocks (OvD-G / MICU need 8-15 posts), and because its course list is unverified.
+   */
+  function academySteps(buildings) {
+    const posts = buildings.filter((b) => AMBULANCE_SHOP_TYPES.includes(b.building_type)).length;
+    return ACADEMY_BUILDS.filter((a) => !buildings.some((b) => b.building_type === a.typeId)).map((a) => {
+      const needs = POLICE_AMBULANCE_SPECIALS.filter((i) => academyOf(i) === a.cat);
+      const demand = needs.reduce((n, i) => n + i.demand, 0);
+      const damp = a.cat === 'ambulance' ? Math.min(1, posts / 8) * 0.5 : 0.8;
+      return {
+        tier: 3, kind: 'build', key: a.key, value: (4 + 6 * Math.log10(Math.max(10, demand))) * damp, cost: a.price, icon: a.icon, title: a.buildingName,
+        action: `bouwen (${formatCredits(a.price)})`, typeId: a.typeId, spot: a.spot, eduUnverified: a.cat === 'ambulance',
+        why: `📍 ${a.spot.addr} · leidt op voor ${needs.map((i) => i.education).filter((x, k, arr) => arr.indexOf(x) === k).join(', ')} (${demand}× gevraagd in meldingtypes)${
+          a.cat === 'ambulance' ? ` · pas zinvol vanaf 8 ambulanceposten (je hebt er ${posts})` : ''
+        } · NHT en GGB leid je al op je brandweeracademie op`,
+      };
+    });
   }
   /* ------------------------------------------------------------------ */
   /* Police / ambulance buildings: naming, auto-rename, auto-hire        */

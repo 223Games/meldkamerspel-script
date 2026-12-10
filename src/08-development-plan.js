@@ -372,7 +372,7 @@
   /** Which unit a plan step belongs to: fire / police / ambulance (hospital steps count as ambulance). */
   function planStepCategory(step) {
     if (!String(step.kind).startsWith('exp-')) return 'fire';
-    return step.key === 'police' || step.key === 'me' ? 'police' : 'ambulance';
+    return step.key === 'police' || step.key === 'me' || step.key === 'police_academy' ? 'police' : 'ambulance';
   }
 
   function mergePlans(fire, exp) {
