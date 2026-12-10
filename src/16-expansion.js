@@ -232,6 +232,7 @@
         typeId: 2, spot,
       });
     }
+    steps.push(...policeAmbulanceSpecials(buildings, vehicles).steps);
     const order = (a, b) => a.tier - b.tier || Number(!!a.crewShort) - Number(!!b.crewShort) || (a.key === b.key ? 0 : a.key === 'police' ? -1 : 1) || a.cost - b.cost;
     steps.sort(order);
     let sum = 0;
@@ -246,6 +247,7 @@
     2: ['2️⃣ GEBOUW UITBOUWEN + AUTO', 'eerst level omhoog (10.000+), dan de auto erbij'],
     3: ['3️⃣ NIEUWE BUREAUS EN STANDPLAATSEN', 'meer dekking in de regio'],
     4: ['4️⃣ HOOFDBUREAU (ME)', 'groot, pas als de rest staat'],
+    5: ['5️⃣ SPECIALS: UITBREIDING + OPLEIDING', 'eerst de uitbreiding op het gebouw, dan het voertuig; opleiding en personeel zelf regelen'],
   };
 
   function renderExpansion(stations, buildings, balance, vehicles = [], waiting = {}) {
@@ -292,7 +294,7 @@
       a.href = '#';
       a.className = `btn ${st.fits ? 'btn-success' : 'btn-default'}`;
       a.style.whiteSpace = 'nowrap';
-      a.textContent = st.kind === 'car' ? 'Auto kopen' : st.kind === 'level' ? 'Uitbouwen' : 'Bouwen';
+      a.textContent = st.kind === 'car' ? 'Auto kopen' : st.kind === 'level' ? 'Uitbouwen' : st.kind === 'special' ? 'Gebouw' : 'Bouwen';
       a.addEventListener('click', (e) => {
         e.preventDefault();
         if (st.kind === 'build') {
@@ -305,6 +307,13 @@
       row.append(a);
       wrap.append(row);
     });
+    const blocked = policeAmbulanceSpecials(buildings, vehicles).blocked;
+    if (blocked.length) {
+      const bl = document.createElement('div');
+      bl.style.margin = '6px 0';
+      bl.innerHTML = `<small class="text-muted">⏳ Nog niet mogelijk: ${blocked.map((x) => `${escapeHtml(x.item.label)} (${escapeHtml(x.reason)})`).join(' · ')}.</small>`;
+      wrap.append(bl);
+    }
     const dem = document.createElement('div');
     dem.style.cssText = 'margin:6px 0';
     dem.innerHTML = `<small class="text-muted">Wat meldingen vragen (aantal meldingtypes): ${EXPANSION_DEMAND.map((d) => `${escapeHtml(d.label)} ${d.n}×`).join(' · ')}.</small>`;

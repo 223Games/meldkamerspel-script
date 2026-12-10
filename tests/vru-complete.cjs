@@ -2,7 +2,7 @@
 const { JSDOM } = require('jsdom');
 const path = require('path');
 const code = require('fs').readFileSync(path.join(__dirname, '..', 'meldkamerspel.user.js'), 'utf8');
-const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, vehicleCategories, pickPrisonerLinks, isEscalated, missionValue, planFireRenames, learnSuffixes, missionPriority, sceneCounts, applyUrgency, initActivityBar, trackedInterval, activityNote, activityTasks, isUnstaffedPoliceMission, planAbandon, hopelessMissionIds, specialistHome, specialistReadiness, expansionSteps, stationExtensionNeeded, extensionForVehicle };\n})();');
+const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, vehicleCategories, pickPrisonerLinks, isEscalated, missionValue, planFireRenames, learnSuffixes, missionPriority, sceneCounts, applyUrgency, initActivityBar, trackedInterval, activityNote, activityTasks, isUnstaffedPoliceMission, planAbandon, hopelessMissionIds, specialistHome, specialistReadiness, expansionSteps, stationExtensionNeeded, extensionForVehicle, policeAmbulanceSpecials };\n})();');
 if (body === code) throw new Error('footer not found');
 const w = new JSDOM('<div id="mission_list"></div>', { url: 'https://www.meldkamerspel.com/', runScripts: 'outside-only' }).window;
 Object.assign(w, { GM_getValue: (k, d) => d, GM_setValue: () => {}, GM_registerMenuCommand: () => {}, GM_xmlhttpRequest: () => {}, unsafeWindow: w });
@@ -204,6 +204,19 @@ const checks = {
   idleExtension: needWithout?.price === 400000 && needWith === null,
   nbExtension: !nbPlain.extension && nbSpecial.extension?.price === 100000,
   // Every fire-station extension is looked up by the shop's vehicle label (list from the live building page)
+  policeAmbulanceSpecials: (() => {
+    const pol = { id: 1, caption: 'POL 44 Utrecht Zuid', building_type: 5, level: 3, extensions: [] };
+    const polExt = { ...pol, extensions: [{ type_id: 12, available: true, enabled: true }] };
+    const amb = { id: 2, caption: 'AWB 09-124 Utrecht', building_type: 3, level: 2, extensions: [] };
+    const none = w.__mks.policeAmbulanceSpecials([pol, amb], []);
+    const withExt = w.__mks.policeAmbulanceSpecials([polExt, amb], []);
+    const owned = w.__mks.policeAmbulanceSpecials([polExt], [{ building_id: 1, caption: 'POL 44-05 SIV-P' }]);
+    const siv = none.steps.find((s) => /SIV-P/.test(s.action));
+    const sivExt = withExt.steps.find((s) => /SIV-P/.test(s.action));
+    const ggb = none.steps.find((s) => /GGB/.test(s.action));
+    return !!siv && siv.cost === 135000 && /LE-Dienst/.test(siv.why) && !!sivExt && sivExt.cost === 35000 && !!ggb && ggb.cost === 245000
+      && none.blocked.some((x) => x.item.id === 'ovdg') && none.blocked.some((x) => x.item.id === 'bergerg') && !owned.steps.some((s) => /SIV-P/.test(s.action));
+  })(),
   allExtensions: (() => {
     const f = (label) => w.__mks.extensionForVehicle({ label })?.typeId ?? null;
     const dash = w.__mks.extensionForVehicle({ name: 'DB–Speurhonden Dienstbus' })?.typeId;
@@ -237,7 +250,7 @@ const checks = {
   forceRename: fr.renames.length === 5 && fr.renames.find((r) => r.id === 10).to === 'POL 42-01 DA Noodhulp' && fr.renames.find((r) => r.id === 11).to === 'POL 42-02 DB Noodhulp' && fr.renames.find((r) => r.id === 12).to === 'AWB 09-111 Ambulance' && fr.renames.find((r) => r.id === 13).to === 'AWB 09-114 Ambulance' && fr.renames.find((r) => r.id === 14).to === 'AWB 09-340 RR',
   shopPolice: shopPol.rows.length === 2 && shopPol.rows[0].state === 'present' && shopPol.rows[1].name === 'POL 42-02 DA Noodhulp' && shopPol.rows[1].state === 'buy' && shopPol.free === 1,
   shopAmbulance: shopAmb.rows[0].name === 'AWB 09-111 Ambulance' && shopAmb.rows[0].state === 'present' && shopAmb.rows[1].name === 'AWB 09-114 Ambulance' && shopAmb.rows[1].state === 'buy' && shopAmb.rows[2].state === 'noslot' && shopAmb.rows.some((r) => r.name === 'AWB 09-340 RR') && shopAmb.rows.some((r) => r.name === 'AWB 09-347 RR') && shopAmb.extras.some((e) => e.name === 'MICU' && e.locked),
-  stepsOrder: stp[0].kind === 'car' && stp[0].b.id === 1 && stp[1].kind === 'car' && stp[1].b.id === 3 && stp[2].kind === 'level' && stp[2].b.id === 2 && stp.slice(3).every((x) => x.kind === 'build') && stp[2].fits === false && stp[1].total === 10000 && stp.find((x) => !x.fits).n === 3,
+  stepsOrder: stp[0].kind === 'car' && stp[0].b.id === 1 && stp[1].kind === 'car' && stp[1].b.id === 3 && stp[2].kind === 'level' && stp[2].b.id === 2 && stp.slice(3).every((x) => x.kind === 'build' || x.kind === 'special') && stp[2].fits === false && stp[1].total === 10000 && stp.find((x) => !x.fits).n === 3,
   busyHint: hint.length === 1 && /2 politieauto/.test(hint[0]) && /1 gebouw is vol/.test(hint[0]) && /10\.000/.test(hint[0]),
   opsCloseGap: gap.renames.length === 1 && gap.renames[0].to === 'POL 44-01 DA Noodhulp',
   upgradeStep: upg.length === 1 && upg[0].cost === 10000 && w.__mks.expansionUpgradeSteps([{ id: 1, caption: 'POL 42 Utrecht Noord', building_type: 5, level: 1 }], [{ building_id: 1 }]).length === 0,

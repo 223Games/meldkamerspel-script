@@ -427,7 +427,7 @@
               storage.set('preselect_expansion', { typeId: step.typeId, name: step.spot.name });
               document.querySelector('a#build_new_building')?.click();
             })
-          : linkButton(step.kind === 'exp-level' ? 'Uitbouwen' : 'Auto kopen', open(step.url), 'btn-success')
+          : linkButton(step.kind === 'exp-level' ? 'Uitbouwen' : step.kind === 'exp-special' ? 'Gebouw' : 'Auto kopen', open(step.url), step.kind === 'exp-special' ? 'btn-warning' : 'btn-success')
       );
     } else if (step.kind === 'extension') {
       title = `🧩 <b>${short(step.s.station.caption)}</b>: uitbreiding <b>${escapeHtml(step.ext.name)}</b> (${step.ext.days} dagen)`;

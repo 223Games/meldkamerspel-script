@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.71.1
+// @version      7.72.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -4606,7 +4606,7 @@
               storage.set('preselect_expansion', { typeId: step.typeId, name: step.spot.name });
               document.querySelector('a#build_new_building')?.click();
             })
-          : linkButton(step.kind === 'exp-level' ? 'Uitbouwen' : 'Auto kopen', open(step.url), 'btn-success')
+          : linkButton(step.kind === 'exp-level' ? 'Uitbouwen' : step.kind === 'exp-special' ? 'Gebouw' : 'Auto kopen', open(step.url), step.kind === 'exp-special' ? 'btn-warning' : 'btn-success')
       );
     } else if (step.kind === 'extension') {
       title = `🧩 <b>${short(step.s.station.caption)}</b>: uitbreiding <b>${escapeHtml(step.ext.name)}</b> (${step.ext.days} dagen)`;
@@ -7290,6 +7290,7 @@ ${rows
         typeId: 2, spot,
       });
     }
+    steps.push(...policeAmbulanceSpecials(buildings, vehicles).steps);
     const order = (a, b) => a.tier - b.tier || Number(!!a.crewShort) - Number(!!b.crewShort) || (a.key === b.key ? 0 : a.key === 'police' ? -1 : 1) || a.cost - b.cost;
     steps.sort(order);
     let sum = 0;
@@ -7304,6 +7305,7 @@ ${rows
     2: ['2️⃣ GEBOUW UITBOUWEN + AUTO', 'eerst level omhoog (10.000+), dan de auto erbij'],
     3: ['3️⃣ NIEUWE BUREAUS EN STANDPLAATSEN', 'meer dekking in de regio'],
     4: ['4️⃣ HOOFDBUREAU (ME)', 'groot, pas als de rest staat'],
+    5: ['5️⃣ SPECIALS: UITBREIDING + OPLEIDING', 'eerst de uitbreiding op het gebouw, dan het voertuig; opleiding en personeel zelf regelen'],
   };
 
   function renderExpansion(stations, buildings, balance, vehicles = [], waiting = {}) {
@@ -7350,7 +7352,7 @@ ${rows
       a.href = '#';
       a.className = `btn ${st.fits ? 'btn-success' : 'btn-default'}`;
       a.style.whiteSpace = 'nowrap';
-      a.textContent = st.kind === 'car' ? 'Auto kopen' : st.kind === 'level' ? 'Uitbouwen' : 'Bouwen';
+      a.textContent = st.kind === 'car' ? 'Auto kopen' : st.kind === 'level' ? 'Uitbouwen' : st.kind === 'special' ? 'Gebouw' : 'Bouwen';
       a.addEventListener('click', (e) => {
         e.preventDefault();
         if (st.kind === 'build') {
@@ -7363,6 +7365,13 @@ ${rows
       row.append(a);
       wrap.append(row);
     });
+    const blocked = policeAmbulanceSpecials(buildings, vehicles).blocked;
+    if (blocked.length) {
+      const bl = document.createElement('div');
+      bl.style.margin = '6px 0';
+      bl.innerHTML = `<small class="text-muted">⏳ Nog niet mogelijk: ${blocked.map((x) => `${escapeHtml(x.item.label)} (${escapeHtml(x.reason)})`).join(' · ')}.</small>`;
+      wrap.append(bl);
+    }
     const dem = document.createElement('div');
     dem.style.cssText = 'margin:6px 0';
     dem.innerHTML = `<small class="text-muted">Wat meldingen vragen (aantal meldingtypes): ${EXPANSION_DEMAND.map((d) => `${escapeHtml(d.label)} ${d.n}×`).join(' · ')}.</small>`;
@@ -7377,6 +7386,84 @@ ${rows
       'Regionaal: MICU 09-301/302, OvD-G 09-380/381, MMT 09-901 (UMC), motor 09-331…337, helikopter Zulu 80.1x. Plaatsen volgens RAVU (14 standplaatsen) en het forum-overzicht van de politie-basisteams (2018, kan wat verouderd zijn).';
     wrap.append(foot);
     return wrap;
+  }
+  /* ------------------------------------------------------------------ */
+  /* Police & ambulance specials: extension + education + posts + crew    */
+  /* ------------------------------------------------------------------ */
+
+  /**
+   * Specials of police bureaus and ambulance posts, read from the shop pages and building pages (Dec 2026).
+   * ext: building extension that must exist on the SAME building (type_id as in /api/buildings `extensions`), price in credits.
+   * posts: how many bureaus / ambulance posts the game demands before the vehicle can be bought.
+   * demand: number of mission types that ask for it (EXPANSION_DEMAND where known, otherwise a modest guess).
+   * `after`: id of an item that has to be bought first (Berger-G needs the Berger-K extension).
+   */
+  const POLICE_AMBULANCE_SPECIALS = [
+    { id: 'bike', cat: 'police', label: 'DB-Bike', re: /\bDB-?Bike\b/i, price: 8000, posts: 6, education: 'Biketeam', demand: 99 },
+    { id: 'dmp', cat: 'police', label: 'DM-P', re: /\bDM-?P\b/i, price: 15000, posts: 10, education: 'Motoragent', demand: 55 },
+    { id: 'sivp', cat: 'police', label: 'SIV-P', re: /\bSIV-?P\b/i, price: 35000, ext: { typeId: 12, name: 'LE-Dienst Infrastructuur', price: 100000 }, education: 'Chauffeur Dienst Infra', demand: 55 },
+    { id: 'voa', cat: 'police', label: 'DB-VOA', re: /\bDB-?VOA\b/i, price: 50000, ext: { typeId: 12, name: 'LE-Dienst Infrastructuur', price: 100000 }, education: 'Verkeersongevallen Analist', demand: 55 },
+    { id: 'bergerk', cat: 'police', label: 'Berger-K', re: /\bBerger-?K\b/i, price: 25000, ext: { typeId: 13, name: 'Berger-K', price: 150000 }, education: 'Berger Training', demand: 40 },
+    { id: 'bergerg', cat: 'police', label: 'Berger-G', re: /\bBerger-?G\b/i, price: 50000, ext: { typeId: 14, name: 'Berger-G', price: 150000 }, education: 'Berger Training', demand: 40, needsExt: 13 },
+    { id: 'tev', cat: 'police', label: 'DB-TEV', re: /\bDB-?TEV\b/i, price: 25000, ext: { typeId: 15, name: 'Team Explosieven Veiligheid', price: 150000 }, education: 'Bomverkenner', demand: 30 },
+    { id: 'ovdg', cat: 'ambulance', label: 'OvD-G', re: /\bOvD-?G\b/i, price: 25000, posts: 8, education: 'Officier van Dienst Geneeskunde', demand: 300 },
+    { id: 'ovdgrr', cat: 'ambulance', label: 'DA OVDG-RR', re: /\bOVDG-?RR\b/i, price: 27500, posts: 10, education: 'Officier van Dienst Geneeskunde', demand: 200 },
+    { id: 'micu', cat: 'ambulance', label: 'MICU', re: /\bMICU\b/i, price: 30000, posts: 15, education: 'Intensive Care Team', demand: 250 },
+    { id: 'ggb', cat: 'ambulance', label: 'GGB', re: /\bGGB\b/i, price: 45000, ext: { typeId: 1, name: 'Grootschalige Geneeskundige Bijstand', price: 200000 }, education: 'Geneeskundige bijstandsverlener', demand: 1097 },
+    { id: 'nht', cat: 'ambulance', label: 'NHT', re: /\bNHT\b/i, price: 15000, ext: { typeId: 1, name: 'Grootschalige Geneeskundige Bijstand', price: 200000 }, education: 'Noodhulpteam', demand: 600 },
+  ];
+
+  const POLICE_SHOP_TYPES = [BUILDING.POLICE_STATION, BUILDING.POLICE_SMALL];
+  const AMBULANCE_SHOP_TYPES = [BUILDING.AMBULANCE_STATION, BUILDING.AMBULANCE_POST];
+
+  /**
+   * Next special purchases for police and ambulance (pure). Per item: do you have enough posts, which building takes it
+   * (one that already has the extension, else one with a free slot), what the extension adds, and what education is needed.
+   * Items you already own (caption match) and items whose post requirement is not met are left out / reported as blocked.
+   * Returns plan steps in the same shape as `expansionSteps` (kind 'special').
+   */
+  function policeAmbulanceSpecials(buildings, vehicles) {
+    const steps = [];
+    const blocked = [];
+    const groups = { police: buildings.filter((b) => POLICE_SHOP_TYPES.includes(b.building_type)), ambulance: buildings.filter((b) => AMBULANCE_SHOP_TYPES.includes(b.building_type)) };
+    const hasExt = (b, typeId) => (b.extensions || []).some((e) => e.type_id === typeId);
+    const slotsFree = (b) => Math.max(0, (b.level || 0) + 1 - vehicles.filter((v) => v.building_id === b.id).length);
+    POLICE_AMBULANCE_SPECIALS.forEach((item) => {
+      const posts = groups[item.cat];
+      if (!posts.length) return;
+      if (vehicles.some((v) => item.re.test(v.caption || '') && posts.some((b) => b.id === v.building_id))) return; // already owned
+      if (item.posts && posts.length < item.posts) {
+        blocked.push({ item, reason: `vanaf ${item.posts} ${item.cat === 'police' ? 'politiebureaus' : 'ambulanceposten'} (je hebt er ${posts.length})` });
+        return;
+      }
+      // Berger-G needs the Berger-K extension on the same building first
+      const candidates = item.needsExt ? posts.filter((b) => hasExt(b, item.needsExt)) : posts;
+      if (!candidates.length) {
+        blocked.push({ item, reason: 'eerst Berger-K (uitbreiding) op een bureau' });
+        return;
+      }
+      const best = [...candidates].sort(
+        (a, b) =>
+          Number(!!item.ext && hasExt(b, item.ext.typeId)) - Number(!!item.ext && hasExt(a, item.ext.typeId)) || slotsFree(b) - slotsFree(a) || (b.level || 0) - (a.level || 0)
+      )[0];
+      const extNeeded = item.ext && !hasExt(best, item.ext.typeId) ? item.ext : null;
+      const needsLevel = slotsFree(best) === 0;
+      const levelCost = needsLevel ? EXPANSION_COSTS.levels[best.level || 0]?.[1] || 0 : 0;
+      const cost = item.price + (extNeeded?.price || 0) + levelCost;
+      // Education cannot be checked for police/ambulance staff: the value is lowered a bit, and the step says what to arrange
+      const value = (4 + 6 * Math.log10(item.demand)) * 0.6;
+      const parts = [
+        extNeeded ? `🧩 eerst uitbreiding ${extNeeded.name} (${formatCredits(extNeeded.price)})` : null,
+        needsLevel ? `plekken vol: level omhoog (${formatCredits(levelCost)})` : null,
+        `🎓 zorg dat iemand opgeleid is als ${item.education}`,
+        `${item.demand}× gevraagd in meldingtypes`,
+      ].filter(Boolean);
+      steps.push({
+        tier: 5, kind: 'special', value, cost, key: item.cat, icon: item.cat === 'police' ? '🚔' : '🚑', title: best.caption, b: best,
+        action: `${item.label} kopen`, why: parts.join(' · '), url: `/buildings/${best.id}`, typeId: null,
+      });
+    });
+    return { steps, blocked };
   }
   /* ------------------------------------------------------------------ */
   /* Police / ambulance buildings: naming, auto-rename, auto-hire        */
