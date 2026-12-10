@@ -50,7 +50,13 @@
    * levels at once is just n x 100.000).
    */
   const LEVEL_STEP_PRICES = [10000, 50000, 100000];
-  const levelStepPrice = (level) => LEVEL_STEP_PRICES[Math.min(Math.max(level || 0, 0), LEVEL_STEP_PRICES.length - 1)];
+  let liveLevelPrice = null; // flat price from level 2 on as the game shows it now (may grow with your number of buildings)
+  const levelStepPrice = (level) => ((level || 0) >= 2 && liveLevelPrice ? liveLevelPrice : LEVEL_STEP_PRICES[Math.min(Math.max(level || 0, 0), LEVEL_STEP_PRICES.length - 1)]);
+  /** First "Kosten: 100.000 Credits … Uitbouwen naar level" of an expand page = the price of the next level. Pure. */
+  const parseNextLevelPrice = (html) => {
+    const m = String(html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').match(/Kosten: ([\d.]+) Credits - \d+ Coins\. Uitbouwen naar level/);
+    return m ? Number(m[1].replace(/\./g, '')) : null;
+  };
 
   /** `vehicle_type` ids we rely on. */
   const VEHICLE_TYPE = { AMBULANCE: 16, DA_NOODHULP: 22 };

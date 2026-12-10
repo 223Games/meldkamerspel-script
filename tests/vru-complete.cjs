@@ -2,7 +2,7 @@
 const { JSDOM } = require('jsdom');
 const path = require('path');
 const code = require('fs').readFileSync(path.join(__dirname, '..', 'meldkamerspel.user.js'), 'utf8');
-const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, vehicleCategories, pickPrisonerLinks, isEscalated, missionValue, planFireRenames, learnSuffixes, missionPriority, sceneCounts, applyUrgency, initActivityBar, trackedInterval, activityNote, activityTasks, isUnstaffedPoliceMission, planAbandon, hopelessMissionIds, specialistHome, specialistReadiness, expansionSteps, stationExtensionNeeded, extensionForVehicle, policeAmbulanceSpecials, academySteps, escalationAckButtons, renderUnitSpecialists, renderCostOverview };\n})();');
+const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, vehicleCategories, pickPrisonerLinks, isEscalated, missionValue, planFireRenames, learnSuffixes, missionPriority, sceneCounts, applyUrgency, initActivityBar, trackedInterval, activityNote, activityTasks, isUnstaffedPoliceMission, planAbandon, hopelessMissionIds, specialistHome, specialistReadiness, expansionSteps, stationExtensionNeeded, extensionForVehicle, policeAmbulanceSpecials, academySteps, parseNextLevelPrice, escalationAckButtons, renderUnitSpecialists, renderCostOverview };\n})();');
 if (body === code) throw new Error('footer not found');
 const w = new JSDOM('<div id="mission_list"></div>', { url: 'https://www.meldkamerspel.com/', runScripts: 'outside-only' }).window;
 Object.assign(w, { GM_getValue: (k, d) => d, GM_setValue: () => {}, GM_registerMenuCommand: () => {}, GM_xmlhttpRequest: () => {}, unsafeWindow: w });
@@ -238,6 +238,7 @@ const checks = {
   })(),
   woExtension: woHomeFree.station.id === 1 && woHomeFree.extension === null && woHomePaid.extension?.price === 400000 && woReady.ready === false && woReady.totalCost === 410000 && woReady.steps.length === 2,
   crewlessNotFree: crewPlan.length === 1 && crewPlan[0].target.id === '9' && crewPlan[0].vehicles[0].id === 2,
+  levelPriceParse: w.__mks.parseNextLevelPrice('<p>Kosten: 100.000 Credits - 20 Coins. Uitbouwen naar level: 4 <input></p><p>Kosten: 200.000 Credits - 40 Coins.') === 100000 && w.__mks.parseNextLevelPrice('x') === null,
   ackEscalations: (() => {
     const d = w.document.createElement('div');
     d.innerHTML = '<div class="radio_message">7 TS <a class="radio_message_close">Begrepen</a> Het incident "X" heeft zich uitgebreid.</div><div class="radio_message">5 AMB <a class="radio_message_close">Begrepen</a> Kies een ziekenhuis</div>';

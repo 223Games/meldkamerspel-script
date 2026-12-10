@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.79.0
+// @version      7.79.1
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -239,7 +239,13 @@
    * levels at once is just n x 100.000).
    */
   const LEVEL_STEP_PRICES = [10000, 50000, 100000];
-  const levelStepPrice = (level) => LEVEL_STEP_PRICES[Math.min(Math.max(level || 0, 0), LEVEL_STEP_PRICES.length - 1)];
+  let liveLevelPrice = null; // flat price from level 2 on as the game shows it now (may grow with your number of buildings)
+  const levelStepPrice = (level) => ((level || 0) >= 2 && liveLevelPrice ? liveLevelPrice : LEVEL_STEP_PRICES[Math.min(Math.max(level || 0, 0), LEVEL_STEP_PRICES.length - 1)]);
+  /** First "Kosten: 100.000 Credits … Uitbouwen naar level" of an expand page = the price of the next level. Pure. */
+  const parseNextLevelPrice = (html) => {
+    const m = String(html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').match(/Kosten: ([\d.]+) Credits - \d+ Coins\. Uitbouwen naar level/);
+    return m ? Number(m[1].replace(/\./g, '')) : null;
+  };
 
   /** `vehicle_type` ids we rely on. */
   const VEHICLE_TYPE = { AMBULANCE: 16, DA_NOODHULP: 22 };
@@ -2809,6 +2815,9 @@
       if (ctx) return ctx;
       loading ||= (async () => {
         const [buildings, vehicles, credits, tasks] = await Promise.all([fetchJson('/api/buildings'), fetchJson('/api/vehicles'), fetchJson('/api/credits'), loadTasks()]);
+        // Level price is read from the game: it can rise with the number of buildings you own. Any building from level 2 shows the flat price
+        const probe = buildings.find((b) => (b.level || 0) >= 2 && b.building_type !== BUILDING.DISPATCH);
+        if (probe) liveLevelPrice = parseNextLevelPrice(await fetch(`/buildings/${probe.id}/expand`, { credentials: 'include' }).then((r) => r.text()).catch(() => '')) || liveLevelPrice;
         const fireStations = buildings.filter((b) => b.building_type === BUILDING.FIRE).sort((a, b) => a.caption.trim().localeCompare(b.caption.trim()));
         ctx = { buildings, vehicles, tasks, fireStations, balance: credits.credits_user_current };
         panel.querySelector('.mks-balance').textContent = `Saldo ${formatCredits(ctx.balance)}`;
