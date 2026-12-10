@@ -369,6 +369,12 @@
    * One plan for all units: merges the fire plan with the police/ambulance steps (`exp`, already carrying value/cost),
    * always taking the step with the best value per credit first while keeping each list's own order. Pure.
    */
+  /** Which unit a plan step belongs to: fire / police / ambulance (hospital steps count as ambulance). */
+  function planStepCategory(step) {
+    if (!String(step.kind).startsWith('exp-')) return 'fire';
+    return step.key === 'police' || step.key === 'me' ? 'police' : 'ambulance';
+  }
+
   function mergePlans(fire, exp) {
     const rank = (x) => x.value / x.cost;
     const expSorted = [...exp].sort((a, b) => rank(b) - rank(a));
@@ -511,6 +517,7 @@
           const row = document.createElement('div');
           row.style.cssText = `display:flex;justify-content:space-between;gap:6px;margin-bottom:6px;${canNow ? '' : 'opacity:.75'}`;
           row.dataset.mksStep = canNow ? 'now' : 'later'; // counted in the collapsed section header
+          row.dataset.mksCat = planStepCategory(step); // filter per unit in the advice tab
           row.innerHTML = `<span>${i + 1}. ${title}<br><small class="text-muted">${formatCredits(step.cost)} · totaal ${formatCredits(cumulative)}${
             canNow ? ' · <span class="text-success"><b>kan nu</b></span>' : ''
           }</small><br><small>${detail}</small></span>`;

@@ -78,7 +78,9 @@
 
   function initActivityBar() {
     if (!isMainPage || activityBar || !setting('activityBar')) return;
+    injectDashboardStyles();
     activityBar = document.createElement('div');
+    activityBar.className = 'mks-activity';
     activityBar.style.cssText =
       'position:fixed;left:84px;bottom:12px;z-index:9998;background:rgba(20,20,20,.85);color:#ddd;font:12px/1.3 sans-serif;padding:5px 10px;border-radius:6px;cursor:pointer;max-width:calc(100vw - 500px);box-shadow:0 1px 4px rgba(0,0,0,.4)';
     activityBar.title = 'Klik voor details van de achtergrondtaken';

@@ -490,31 +490,4 @@
 
   /* ---------- Settings section in the VRU panel ---------- */
 
-  function renderSettings() {
-    const wrap = document.createElement('div');
-    SETTINGS.forEach(({ key, label, needsReload }) => {
-      const id = `mks-set-${key}`;
-      const row = document.createElement('div');
-      row.className = 'checkbox';
-      row.style.margin = '2px 0';
-      row.innerHTML = `<label for="${id}"><input type="checkbox" id="${id}"${setting(key) ? ' checked' : ''}> ${escapeHtml(label)}${
-        needsReload ? ' <small class="text-muted">(na herladen)</small>' : ''
-      }</label>`;
-      row.querySelector('input').addEventListener('change', (e) => {
-        GM_setValue(`opt_${key}`, e.target.checked);
-        if (key === 'coverageMap') updateCoverageMap().catch(() => {});
-      });
-      wrap.append(row);
-    });
-    const ha = document.createElement('small');
-    ha.className = 'text-muted';
-    ha.textContent = `Home Assistant: ${CONFIG.webhookId ? 'webhook ingesteld' : 'geen webhook (Tampermonkey-menu → Home Assistant instellen)'}`;
-    wrap.append(ha);
-    const sync = document.createElement('small');
-    sync.className = 'text-muted';
-    sync.style.display = 'block';
-    sync.textContent = syncStatusText();
-    wrap.append(sync);
-    return wrap;
-  }
 

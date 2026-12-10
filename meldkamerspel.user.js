@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.70.0
+// @version      7.71.1
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -2691,42 +2691,44 @@
   function initPanel() {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'btn btn-danger btn-sm';
+    button.className = 'btn btn-danger btn-sm mks-launcher';
     button.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:9999;box-shadow:0 2px 6px rgba(0,0,0,.3);';
     button.innerHTML = '🚒 VRU <span class="badge" style="display:none"></span>';
     const badge = button.querySelector('.badge');
 
+    injectDashboardStyles();
     const panel = document.createElement('div');
-    panel.className = 'panel panel-default';
-    panel.style.cssText =
-      'position:fixed;left:12px;bottom:52px;z-index:9999;width:500px;max-width:calc(100vw - 24px);max-height:75vh;overflow:auto;display:none;box-shadow:0 4px 16px rgba(0,0,0,.35);font-size:13px;';
+    panel.className = 'panel panel-default mks-dash';
     panel.innerHTML = `
-      <div class="panel-heading" style="display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:1">
-        <b>🚒 VRU-paneel</b>
+      <div class="panel-heading mks-head">
+        <b>🚒 Meldkamer-dashboard</b>
+        <span class="mks-balance text-muted"></span>
         <span>
           <a href="#" class="mks-refresh" title="Vernieuwen">↻</a>
           <a href="#" class="mks-close" title="Sluiten" style="margin-left:10px">✕</a>
         </span>
       </div>
-      <div class="panel-body" style="padding:8px 10px"></div>`;
-    const body = panel.querySelector('.panel-body');
-    const personnelLoader = personnelSections(() => render()); // former 👷 panel, now part of this one
+      <div class="mks-main"><div class="mks-nav"></div><div class="mks-content"><em>Laden…</em></div></div>`;
+    const nav = panel.querySelector('.mks-nav');
+    const content = panel.querySelector('.mks-content');
+    const personnelLoader = personnelSections(() => refresh()); // former 👷 panel, now part of this one
 
+    panel.style.display = 'none';
     document.body.append(panel, button);
 
     const open = () => panel.style.display !== 'none';
-    button.addEventListener('click', () => {
-      panel.style.display = open() ? 'none' : 'block';
-      if (open()) render();
-    });
+    const setOpen = (on) => {
+      panel.style.display = on ? 'flex' : 'none';
+      if (on) showTab(activeTab);
+    };
+    button.addEventListener('click', () => setOpen(!open()));
     panel.querySelector('.mks-close').addEventListener('click', (e) => {
       e.preventDefault();
-      panel.style.display = 'none';
+      setOpen(false);
     });
     panel.querySelector('.mks-refresh').addEventListener('click', (e) => {
       e.preventDefault();
-      invalidatePersonnel();
-      render();
+      refresh();
     });
 
     // Badge: claimable tasks + stations without recruitment
@@ -2746,87 +2748,347 @@
     updateBadge();
     setInterval(updateBadge, 5 * 60e3);
 
-    async function render() {
-      body.innerHTML = '<em>Laden…</em>';
-      try {
-        const [buildings, vehicles, credits, tasks] = await Promise.all([
-          fetchJson('/api/buildings'),
-          fetchJson('/api/vehicles'),
-          fetchJson('/api/credits'),
-          loadTasks(),
-        ]);
-        const fireStations = buildings
-          .filter((b) => b.building_type === BUILDING.FIRE)
-          .sort((a, b) => a.caption.trim().localeCompare(b.caption.trim()));
-        const balance = credits.credits_user_current;
+    /* ---- Tabs: one tab per theme, built lazily, badges summed from their cards ---- */
+    const TABS = [
+      { id: 'home', icon: '🏠', title: 'Overzicht', build: buildHome },
+      { id: 'advice', icon: '🧭', title: 'Advies', build: buildAdvice },
+      { id: 'staff', icon: '👥', title: 'Personeel', build: buildStaff },
+      { id: 'missions', icon: '🚨', title: 'Meldingen', build: buildMissions },
+      { id: 'progress', icon: '🗺️', title: 'Voortgang', build: buildProgress },
+      { id: 'settings', icon: '⚙️', title: 'Instellingen', build: buildSettings },
+    ];
+    let activeTab = GM_getValue('dash_tab', 'home');
+    if (!TABS.some((x) => x.id === activeTab)) activeTab = 'home';
+    let ctx = null; // shared data of this refresh
+    let loading = null;
+    const built = new Map(); // tab id -> Promise<Element>
+    const counts = {}; // tab id -> { card title -> {act,opt} }
 
-        const personnelParts = await personnelLoader().catch((e) => {
-          console.error('[MKS→HA] Personnel parts failed', e);
-          return [];
-        });
-        body.innerHTML = '';
-        // All sections start collapsed; the counters show what is waiting inside (they follow the async content)
-        const buttons = (c, test) => [...c.querySelectorAll('a.btn')].filter((a) => test(a.textContent.trim()));
-        body.append(
-          section('🎯 Prioriteiten, teamhulp & vergeten voertuigen', await renderPriorities(), (c) => ({
-            act: buttons(c, (t) => t === 'Open' || t === 'Voertuig').length,
-          })),
-          section('🔎 Voertuig zoeken: waar hoort hij thuis?', renderVehicleFinder(fireStations, vehicles)),
-          section('📋 Taken', renderTasks(tasks), (c) => ({ act: buttons(c, (t) => t === 'Claim').length })),
-          section('🔁 Dooralarmeren 2.0: vastgelopen meldingen', await renderSmartDispatch(buildings, vehicles), (c) => ({ act: c.querySelectorAll('[data-mks-recall]').length })),
-          section('🧯 Meldingen blijven open? Stap voor stap', renderStuckGuide(buildings, vehicles), () => ({ act: stuckGuide(buildings, vehicles, readWaiting()).filter((st) => !st.ok).length })),
-          section('👥 Werving (brandweer, politie, ambulance)', renderHiring(buildings.filter((b) => STAFFED_BUILDINGS.includes(b.building_type))), (c) => ({ act: buttons(c, (t) => /^\d+ dagen werven$/.test(t)).length })),
-          section('🧭 Wat nu? Brandweer, politie & ambulance: één budget', merged([['1️⃣ Eerst personeel: zonder bemanning rijdt een voertuig niet uit', renderStaffing(buildings, vehicles)], ['2️⃣ Daarna kopen: één stappenplan voor alles (meeste opbrengst per credit eerst, saldo wordt maar één keer uitgegeven)', await renderPlan(balance, expansionSteps(expansionStatus(fireStations, buildings), buildings, vehicles, balance, readWaiting()))], ['Details politie, ambulance & ME (kosten, volgorde per soort)', renderExpansion(fireStations, buildings, balance, vehicles, readWaiting())]]), (c) => ({
-            act: c.querySelectorAll('[data-mks-step="now"]').length + staffingStatus(buildings, vehicles).filter((r) => r.short).length,
-            opt: c.querySelectorAll('[data-mks-step="later"]').length,
-          })),
-          section('🧑‍🚒 Specialisten & opleidingen', merged([['Ontdekt & thuiskazerne', await renderSpecialists()], ['Wachtrij voor de academie', await renderTraining()]]), (c) => ({
-            act: c.querySelectorAll('[data-mks-specialist="act"], [data-mks-training="act"]').length,
-            opt: c.querySelectorAll('[data-mks-specialist="opt"], [data-mks-training="opt"]').length,
-          })),
-          section('🔀 Herverdelen & personeel', merged([['Voertuigen & personeel herverdelen', await renderRedistribution()], ...personnelParts]), (c) => ({
-            act: buttons(c, (t) => /^(Hernoem|Verplaats|Koppel)/.test(t)).length,
-          })),
-          section('📚 Inzetgeheugen per melding', await renderMissionMemory()),
-          section('🗺️ VRU-voortgang', renderProgress(fireStations, buildings, vehicles), (c) => ({
-            opt: c.querySelectorAll('[data-mks-incomplete]').length,
-          })),
-          section('📈 Rapport', await renderReport(balance, fireStations.length)),
-          section('⚙️ Instellingen', renderSettings()),
-        );
-        updateBadge();
-      } catch (e) {
-        console.error('[MKS→HA] Panel failed', e);
-        body.innerHTML = `<div class="alert alert-danger">Laden mislukt: ${escapeHtml(e.message)}</div>`;
-      }
+    TABS.forEach((tab) => {
+      const a = document.createElement('a');
+      a.href = '#';
+      a.className = 'mks-tab';
+      a.dataset.tab = tab.id;
+      a.innerHTML = `<span>${tab.icon} ${tab.title}</span><span class="mks-badge act" style="display:none"></span>`;
+      a.addEventListener('click', (e) => {
+        e.preventDefault();
+        showTab(tab.id);
+      });
+      nav.append(a);
+    });
+
+    function refreshNav() {
+      TABS.forEach((tab) => {
+        const a = nav.querySelector(`[data-tab="${tab.id}"]`);
+        a.classList.toggle('active', tab.id === activeTab);
+        const sum = Object.values(counts[tab.id] || {}).reduce((n, c) => n + (c.act || 0), 0);
+        const b = a.querySelector('.mks-badge');
+        b.textContent = sum;
+        b.style.display = sum ? 'inline-block' : 'none';
+      });
+      panel.querySelectorAll('[data-mks-live]').forEach((node) => {
+        const [tabId, field] = node.dataset.mksLive.split(':');
+        const sum = Object.values(counts[tabId] || {}).reduce((n, c) => n + (c[field] || 0), 0);
+        node.textContent = `${node.dataset.mksIcon || ''} ${sum}`;
+      });
     }
 
+    async function loadContext() {
+      if (ctx) return ctx;
+      loading ||= (async () => {
+        const [buildings, vehicles, credits, tasks] = await Promise.all([fetchJson('/api/buildings'), fetchJson('/api/vehicles'), fetchJson('/api/credits'), loadTasks()]);
+        const fireStations = buildings.filter((b) => b.building_type === BUILDING.FIRE).sort((a, b) => a.caption.trim().localeCompare(b.caption.trim()));
+        ctx = { buildings, vehicles, tasks, fireStations, balance: credits.credits_user_current };
+        panel.querySelector('.mks-balance').textContent = `Saldo ${formatCredits(ctx.balance)}`;
+        return ctx;
+      })().finally(() => {
+        loading = null;
+      });
+      return loading;
+    }
+
+    function tabContent(id) {
+      if (!built.has(id)) {
+        counts[id] = {};
+        const tab = TABS.find((x) => x.id === id);
+        built.set(
+          id,
+          loadContext()
+            .then((c) => tab.build(c))
+            .catch((e) => {
+              console.error('[MKS→HA] Tab failed', id, e);
+              built.delete(id);
+              return el(`<div class="alert alert-danger">Laden mislukt: ${escapeHtml(e.message)}</div>`);
+            }),
+        );
+      }
+      return built.get(id);
+    }
+
+    async function showTab(id) {
+      activeTab = id;
+      GM_setValue('dash_tab', id);
+      refreshNav();
+      content.replaceChildren(el('<em>Laden…</em>'));
+      const node = await tabContent(id);
+      if (activeTab !== id) return;
+      content.replaceChildren(node);
+      refreshNav();
+      // Build the other tabs in the background so their badges show up
+      TABS.filter((x) => x.id !== id).forEach((x) => tabContent(x.id));
+    }
+
+    function refresh() {
+      ctx = null;
+      built.clear();
+      invalidatePersonnel();
+      return showTab(activeTab);
+    }
+    const render = refresh; // used by the action buttons below
+
+    /** Card with a title; `count(content)` -> { act, opt } feeds the tab badge. */
+    function card(tabId, title, body, count, { open: isOpen = true } = {}) {
+      return section(title, body, count, { open: isOpen, tab: tabId });
+    }
+
+    /* ---- 🏠 Overzicht ---- */
+    async function buildHome(c) {
+      const { buildings, vehicles, tasks, balance } = c;
+      const wrap = el('');
+      const claimable = tasks.filter((t) => t.claimable).length;
+      const shortRows = staffingStatus(buildings, vehicles).filter((r) => r.short);
+      const notHiring = buildings.filter((b) => STAFFED_BUILDINGS.includes(b.building_type) && !b.hiring_phase).length;
+      const stuck = stuckGuide(buildings, vehicles, readWaiting()).filter((st) => !st.ok).length;
+      const tiles = el('');
+      tiles.className = 'mks-tiles';
+      const live = (icon, tabId, field, label, tone, go) => {
+        const t = kpiTile(icon, '…', label, tone, () => showTab(go));
+        const v = t.querySelector('.v');
+        v.dataset.mksLive = `${tabId}:${field}`;
+        v.dataset.mksIcon = icon;
+        return t;
+      };
+      tiles.append(
+        kpiTile('💰', formatCredits(balance), 'saldo', '', () => showTab('advice')),
+        live('🧭', 'advice', 'act', 'advies: kan nu', 'good', 'advice'),
+        kpiTile('👥', shortRows.length, 'posten met personeelstekort', shortRows.length ? 'warn' : 'good', () => showTab('staff')),
+        kpiTile('📣', notHiring, 'posten zonder werving', notHiring ? 'warn' : 'good', () => showTab('staff')),
+        kpiTile('🎁', claimable, 'taken te claimen', claimable ? 'good' : '', null),
+        kpiTile('🧯', stuck, 'oorzaken voor open meldingen', stuck ? 'warn' : 'good', () => showTab('missions')),
+      );
+      wrap.append(tiles);
+
+      const actions = el('');
+      actions.className = 'mks-actions';
+      const act = (label, fn, cls = 'btn-default') => {
+        const b = document.createElement('a');
+        b.href = '#';
+        b.className = `btn btn-sm ${cls}`;
+        b.textContent = label;
+        b.addEventListener('click', async (e) => {
+          e.preventDefault();
+          await fn();
+        });
+        actions.append(b);
+      };
+      act('▶ Autopiloot nu draaien', async () => {
+        activityNote('Autopiloot', 'handmatig gestart…');
+        await runSmartDispatch();
+      }, 'btn-success');
+      if (claimable) {
+        act(`🎁 ${claimable} taak/taken claimen`, async () => {
+          for (const a of [...wrap.querySelectorAll('a.btn')].filter((x) => x.textContent.trim() === 'Claim')) a.click();
+        });
+      }
+      if (notHiring) {
+        act(`👥 Werving overal starten (${notHiring})`, async () => {
+          const staff = await tabContent('staff');
+          const b = [...staff.querySelectorAll('a.btn')].find((x) => /^Alle \d+ posten/.test(x.textContent.trim()));
+          if (b) b.click();
+        });
+      }
+      act('↻ Vernieuwen', refresh);
+      wrap.append(actions);
+
+      wrap.append(
+        card('home', '🤖 Autopiloot', renderAutopilotCard()),
+        card('home', '📋 Taken', renderTasks(tasks), (cc) => ({ act: buttons(cc, (t) => t === 'Claim').length })),
+      );
+      return wrap;
+    }
+
+    /* ---- 🧭 Advies: één account-brede lijst, met filter per eenheid ---- */
+    async function buildAdvice(c) {
+      const { buildings, vehicles, fireStations, balance } = c;
+      const wrap = el('');
+      const catOf = (b) => (types3.police.includes(b.building_type) ? 'police' : types3.ambulance.includes(b.building_type) ? 'ambulance' : 'fire');
+      const types3 = {
+        police: [BUILDING.POLICE_STATION, BUILDING.POLICE_SMALL, BUILDING.POLICE_HQ],
+        ambulance: [BUILDING.AMBULANCE_STATION, BUILDING.AMBULANCE_POST],
+      };
+      const pills = el('');
+      pills.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px';
+      const FILTERS = [
+        ['all', '🌐 Hele account'],
+        ['fire', '🚒 Brandweer'],
+        ['police', '🚓 Politie'],
+        ['ambulance', '🚑 Ambulance'],
+      ];
+      let filter = GM_getValue('dash_filter', 'all');
+      const body = el('');
+      const applyFilter = () => {
+        body.className = filter === 'all' ? '' : `mks-f-${filter}`;
+        pills.querySelectorAll('a').forEach((a) => {
+          a.className = `btn btn-sm ${a.dataset.f === filter ? 'btn-danger' : 'btn-default'}`;
+          const n = a.dataset.f === 'all' ? body.querySelectorAll('[data-mks-step="now"]').length : body.querySelectorAll(`[data-mks-step="now"][data-mks-cat="${a.dataset.f}"]`).length;
+          a.querySelector('.mks-badge')?.remove();
+          if (n) a.insertAdjacentHTML('beforeend', ` <span class="mks-badge act">${n}</span>`);
+        });
+      };
+      FILTERS.forEach(([f, label]) => {
+        const a = document.createElement('a');
+        a.href = '#';
+        a.dataset.f = f;
+        a.textContent = label;
+        a.addEventListener('click', (e) => {
+          e.preventDefault();
+          filter = f;
+          GM_setValue('dash_filter', f);
+          applyFilter();
+        });
+        pills.append(a);
+      });
+      new MutationObserver(() => applyFilter()).observe(body, { childList: true, subtree: true });
+
+      // Staffing is handled once, in the Personeel tab; here only a one-line summary per unit
+      const short = staffingStatus(buildings, vehicles);
+      const perCat = { fire: 0, police: 0, ambulance: 0 };
+      short.forEach((r) => (perCat[catOf(r.b)] += 1));
+      const staffNote = el(
+        `<div style="margin-bottom:8px">${[['fire', '🚒'], ['police', '🚓'], ['ambulance', '🚑']]
+          .filter(([k]) => perCat[k])
+          .map(([k, icon]) => `<span data-mks-cat="${k}" style="margin-right:12px">${icon} <b>${perCat[k]}</b> post(en) met personeelstekort</span>`)
+          .join('') || '✅ Alle posten hebben genoeg personeel.'}</div>`,
+      );
+      if (short.length) {
+        const go = document.createElement('a');
+        go.href = '#';
+        go.className = 'btn btn-xs btn-warning';
+        go.textContent = 'Naar Personeel →';
+        go.addEventListener('click', (e) => {
+          e.preventDefault();
+          showTab('staff');
+        });
+        staffNote.append(go);
+      }
+      const planNode = await renderPlan(balance, expansionSteps(expansionStatus(fireStations, buildings), buildings, vehicles, balance, readWaiting()));
+      body.append(
+        staffNote,
+        card('advice', '🧭 Stappenplan: één budget, meeste opbrengst per credit eerst', planNode, (cc) => ({
+          act: cc.querySelectorAll('[data-mks-step="now"]').length,
+          opt: cc.querySelectorAll('[data-mks-step="later"]').length,
+        })),
+        card('advice', '🧑‍🚒 Specialisten & opleidingen (brandweer)', await specialistsNode(), (cc) => ({
+          act: cc.querySelectorAll('[data-mks-specialist="act"], [data-mks-training="act"]').length,
+          opt: cc.querySelectorAll('[data-mks-specialist="opt"], [data-mks-training="opt"]').length,
+        })),
+        card('advice', '💶 Kosten & volgorde per soort (politie, ambulance, ME)', renderExpansion(fireStations, buildings, balance, vehicles, readWaiting()), null, { open: false }),
+      );
+      wrap.append(pills, body);
+      applyFilter();
+      return wrap;
+    }
+
+    async function specialistsNode() {
+      const node = merged([['Ontdekt & thuiskazerne', await renderSpecialists()], ['Wachtrij voor de academie', await renderTraining()]]);
+      node.dataset.mksCat = 'fire';
+      return node;
+    }
+
+    /* ---- 👥 Personeel ---- */
+    async function buildStaff(c) {
+      const { buildings, vehicles } = c;
+      const wrap = el('');
+      const personnelParts = await personnelLoader().catch((e) => {
+        console.error('[MKS→HA] Personnel parts failed', e);
+        return [];
+      });
+      wrap.append(
+        card('staff', '👥 Tekorten & werving (brandweer, politie, ambulance)', renderHiring(buildings.filter((b) => STAFFED_BUILDINGS.includes(b.building_type)), staffingStatus(buildings, vehicles)), (cc) => ({
+          act: buttons(cc, (t) => /^\d+ dagen werven$/.test(t)).length,
+        })),
+        card('staff', '🔀 Herverdelen & personeel', merged([['Voertuigen & personeel herverdelen', await renderRedistribution()], ...personnelParts]), (cc) => ({
+          act: buttons(cc, (t) => /^(Hernoem|Verplaats|Koppel)/.test(t)).length,
+        })),
+      );
+      return wrap;
+    }
+
+    /* ---- 🚨 Meldingen ---- */
+    async function buildMissions(c) {
+      const { buildings, vehicles } = c;
+      const wrap = el('');
+      wrap.append(
+        card('missions', '🎯 Prioriteiten, teamhulp & vergeten voertuigen', await renderPriorities(), (cc) => ({
+          act: buttons(cc, (t) => t === 'Open' || t === 'Voertuig').length,
+        })),
+        card('missions', '🔁 Vastgelopen meldingen: voertuigen terugsturen', await renderSmartDispatch(buildings, vehicles), (cc) => ({ act: cc.querySelectorAll('[data-mks-recall]').length })),
+        card('missions', '🧯 Meldingen blijven open? Stap voor stap', renderStuckGuide(buildings, vehicles), () => ({ act: stuckGuide(buildings, vehicles, readWaiting()).filter((st) => !st.ok).length }), { open: false }),
+        card('missions', '📚 Inzetgeheugen per melding', await renderMissionMemory(), null, { open: false }),
+      );
+      return wrap;
+    }
+
+    /* ---- 🗺️ Voortgang ---- */
+    async function buildProgress(c) {
+      const { buildings, vehicles, fireStations, balance } = c;
+      const wrap = el('');
+      wrap.append(
+        card('progress', '🗺️ VRU-voortgang', renderProgress(fireStations, buildings, vehicles), (cc) => ({ opt: cc.querySelectorAll('[data-mks-incomplete]').length })),
+        card('progress', '🔎 Voertuig zoeken: waar hoort hij thuis?', renderVehicleFinder(fireStations, vehicles), null, { open: false }),
+        card('progress', '📈 Rapport', await renderReport(balance, fireStations.length), null, { open: false }),
+      );
+      return wrap;
+    }
+
+    /* ---- ⚙️ Instellingen ---- */
+    async function buildSettings() {
+      return renderSettingsGrouped();
+    }
+
+    const buttons = (cc, test) => [...cc.querySelectorAll('a.btn')].filter((a) => test(a.textContent.trim()));
+
     /**
-     * Collapsible section, always collapsed at first. `count(content)` returns { act, opt }:
-     * act = things to do now (red badge), opt = possible next steps (grey badge).
-     * Recounted whenever the content changes (async loading, a button turning into ✓).
+     * Collapsible card. `count(content)` returns { act, opt }: act = things to do now (red badge), opt = possible next
+     * steps (grey badge); recounted whenever the content changes. `tab` feeds the tab badge in the navigation.
      */
-    function section(title, content, count) {
+    function section(title, contentNode, count, { open: isOpen = true, tab = null } = {}) {
       const details = document.createElement('details');
-      details.style.marginBottom = '8px';
-      details.innerHTML = `<summary style="cursor:pointer;font-weight:bold;margin-bottom:4px">${title}
-        <span class="badge mks-act" style="display:none;background:#d9534f;margin-left:4px" title="Acties: nu te doen"></span>
-        <span class="badge mks-opt" style="display:none;margin-left:4px" title="Opties: mogelijke volgende stappen"></span></summary>`;
-      details.append(content);
-      if (count) {
+      details.className = 'mks-card';
+      if (isOpen) details.open = true;
+      details.innerHTML = `<summary>${title}
+        <span class="mks-badge act mks-act" style="display:none" title="Acties: nu te doen"></span>
+        <span class="mks-badge mks-opt" style="display:none" title="Opties: mogelijke volgende stappen"></span></summary><div class="mks-card-body"></div>`;
+      const inner = details.querySelector('.mks-card-body');
+      if (contentNode) inner.append(contentNode);
+      if (count && contentNode) {
         const act = details.querySelector('.mks-act');
         const opt = details.querySelector('.mks-opt');
-        const show = (badge, n) => {
-          badge.textContent = n;
-          badge.style.display = n > 0 ? 'inline-block' : 'none';
+        const show = (b, n) => {
+          b.textContent = n;
+          b.style.display = n > 0 ? 'inline-block' : 'none';
         };
         let scheduled = false;
         const update = () => {
           scheduled = false;
           try {
-            const r = count(content) || {};
+            const r = count(contentNode) || {};
             show(act, r.act || 0);
             show(opt, r.opt || 0);
+            if (tab) {
+              (counts[tab] ||= {})[title] = { act: r.act || 0, opt: r.opt || 0 };
+              refreshNav();
+            }
           } catch (e) {
             console.error('[MKS→HA] Section count failed', title, e);
           }
@@ -2836,7 +3098,7 @@
           if (scheduled) return;
           scheduled = true;
           requestAnimationFrame(update);
-        }).observe(content, { childList: true, subtree: true, characterData: true });
+        }).observe(contentNode, { childList: true, subtree: true, characterData: true });
       }
       return details;
     }
@@ -3009,38 +3271,10 @@
       return wrap;
     }
 
-    /* ---- Staffing shortages (all post types) ---- */
-    function renderStaffing(buildings, vehicles) {
-      const wrap = el('');
-      const rows = staffingStatus(buildings, vehicles);
-      if (!rows.length) return el('<em>Alle posten hebben genoeg personeel voor hun voertuigen. ✅</em>');
-      const days = CONFIG.vru.autoHireDays || 3;
-      const idle = rows.filter((r) => !r.b.hiring_phase);
-      if (idle.length > 1) {
-        const all = actionButton(`Alle ${idle.length} posten zonder werving ${days} dagen laten werven`, async () => {
-          for (const r of idle) await startHiring(r.b.id, days);
-          setTimeout(render, 500);
-        });
-        all.style.marginBottom = '6px';
-        wrap.append(all);
-      }
-      rows.forEach((r) => {
-        const row = el(`<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px">
-          <span>${r.short ? '🔴' : '🟠'} <b>${escapeHtml(r.b.caption.trim())}</b><br><small class="text-muted">${r.have} personeel · ${r.cars} voertuigen · ${r.short ? 'voertuig kan niet uitrukken' : 'geen reserve'} · nodig ${r.need} · ${r.b.hiring_phase ? `werving loopt (${r.b.hiring_phase}d)` : 'werving staat uit'}</small></span><span class="mks-staff-actions"></span></div>`);
-        const actions = row.querySelector('.mks-staff-actions');
-        if (!r.b.hiring_phase) actions.append(actionButton(`${days} dagen werven`, async () => startHiring(r.b.id, days)));
-        const direct = el(`<a class="btn btn-xs btn-default" target="_blank" href="/buildings/${r.b.id}/hire" title="Direct aannemen kost Coins, jij beslist">Direct (Coins)</a>`);
-        direct.style.marginLeft = '4px';
-        actions.append(direct);
-        wrap.append(row);
-      });
-      wrap.append(el('<small class="text-muted">🔴 minder personeel dan voertuigen · 🟠 onder 2 per voertuig voor politie/ambulance. Werving brengt personeel geleidelijk binnen; "Direct" opent de Coins-pagina, er wordt niets automatisch gekocht.</small>'));
-      return wrap;
-    }
-
     /* ---- Hiring: fire, police and ambulance posts in one list ---- */
-    function renderHiring(posts) {
+    function renderHiring(posts, shortRows = []) {
       const wrap = el('');
+      const shortOf = new Map(shortRows.map((r) => [r.b.id, r]));
       const days = CONFIG.vru.autoHireDays || 3;
       const KINDS = [
         ['🚒 Brandweer', [BUILDING.FIRE, BUILDING.FIRE_SMALL]],
@@ -3070,12 +3304,19 @@
           kindAll.style.margin = '2px 0 4px';
           wrap.append(kindAll);
         }
-        mine.forEach((b) => {
-          const row = el(`<span>${escapeHtml(b.caption.trim())} <small class="text-muted">(${b.personal_count} personeel)</small></span>`);
-          row.style.cssText = 'display:flex;justify-content:space-between;margin-bottom:3px';
-          row.append(actionButton(`${days} dagen werven`, async () => startHiring(b.id, days)));
+        // Posts with a shortage first: 🔴 fewer people than vehicles, 🟠 under 2 per vehicle (police/ambulance)
+        [...mine].sort((a, b) => Number(shortOf.has(b.id)) - Number(shortOf.has(a.id))).forEach((b) => {
+          const r = shortOf.get(b.id);
+          const row = el(`<span>${r ? (r.short ? '🔴 ' : '🟠 ') : ''}${escapeHtml(b.caption.trim())} <small class="text-muted">(${b.personal_count} personeel${r ? ` · ${r.cars} voertuigen` : ''})</small></span>`);
+          row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:3px';
+          const btns = el('');
+          btns.style.whiteSpace = 'nowrap';
+          btns.append(actionButton(`${days} dagen werven`, async () => startHiring(b.id, days)));
+          if (r) btns.append(el(`<a class="btn btn-xs btn-default" style="margin-left:4px" target="_blank" href="/buildings/${b.id}/hire" title="Direct aannemen kost Coins, jij beslist">Direct (Coins)</a>`));
+          row.append(btns);
           wrap.append(row);
         });
+        busy.filter((b) => shortOf.has(b.id)).forEach((b) => wrap.append(el(`<div>🔴 ${escapeHtml(b.caption.trim())} <small class="text-muted">werft al (${b.hiring_phase}d) · nog te weinig personeel</small></div>`)));
         if (busy.length)
           wrap.append(el(`<small class="text-muted">Werft al: ${busy.map((b) => `${escapeHtml(b.caption.trim().replace(`${CONFIG.vru.prefix} `, ''))} (${b.hiring_phase}d)`).join(', ')}</small>`));
       });
@@ -3177,6 +3418,258 @@
     }
   }
 
+  /* ------------------------------------------------------------------ */
+  /* Dashboard building blocks: styles, switches, autopilot card, KPI tiles */
+  /* ------------------------------------------------------------------ */
+
+  const DASH_CSS = `
+    .mks-dash{position:fixed;left:12px;bottom:52px;z-index:9999;width:min(1000px,calc(100vw - 24px));height:min(84vh,860px);display:none;flex-direction:column;
+      box-shadow:0 6px 28px rgba(0,0,0,.45);font-size:13px;margin:0;overflow:hidden}
+    .mks-dash .mks-head{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;flex:0 0 auto}
+    .mks-dash .mks-main{display:flex;flex:1 1 auto;min-height:0}
+    .mks-dash .mks-nav{flex:0 0 150px;display:flex;flex-direction:column;gap:2px;padding:8px 6px;border-right:1px solid rgba(128,128,128,.35);overflow:auto}
+    .mks-dash .mks-tab{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:7px 9px;border-radius:6px;cursor:pointer;text-decoration:none;color:inherit;border:0;background:transparent;text-align:left;font-size:13px}
+    .mks-dash .mks-tab:hover{background:rgba(128,128,128,.18)}
+    .mks-dash .mks-tab.active{background:rgba(217,83,79,.9);color:#fff;font-weight:bold}
+    .mks-dash .mks-content{flex:1 1 auto;overflow:auto;padding:10px 14px}
+    .mks-dash .mks-badge{display:inline-block;min-width:18px;padding:1px 6px;border-radius:9px;font-size:11px;line-height:16px;text-align:center;background:rgba(128,128,128,.55);color:#fff}
+    .mks-dash .mks-badge.act{background:#d9534f}
+    .mks-dash .mks-card{margin:0 0 10px;border:1px solid rgba(128,128,128,.35);border-radius:8px;background:rgba(128,128,128,.07)}
+    .mks-dash .mks-card>summary{cursor:pointer;font-weight:bold;padding:8px 12px;list-style:none;display:flex;align-items:center;gap:6px}
+    .mks-dash .mks-card>summary::-webkit-details-marker{display:none}
+    .mks-dash .mks-card>summary:before{content:'▸';display:inline-block;transition:transform .15s;opacity:.7}
+    .mks-dash .mks-card[open]>summary:before{transform:rotate(90deg)}
+    .mks-dash .mks-card>.mks-card-body{padding:2px 12px 10px}
+    .mks-dash .mks-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;margin-bottom:10px}
+    .mks-dash .mks-tile{border:1px solid rgba(128,128,128,.35);border-radius:8px;padding:8px 10px;background:rgba(128,128,128,.07);cursor:pointer}
+    .mks-dash .mks-tile:hover{background:rgba(128,128,128,.18)}
+    .mks-dash .mks-tile .v{font-size:20px;font-weight:bold;line-height:1.2}
+    .mks-dash .mks-tile .l{font-size:11px;opacity:.75}
+    .mks-dash .mks-tile.warn .v{color:#d9534f}
+    .mks-dash .mks-tile.good .v{color:#5cb85c}
+    .mks-dash .mks-actions{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+    .mks-dash .mks-switches{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:6px 16px}
+    .mks-dash .mks-sw{display:flex;align-items:flex-start;gap:8px;cursor:pointer;margin:0;font-weight:normal}
+    .mks-dash .mks-sw input{position:absolute;opacity:0;pointer-events:none}
+    .mks-dash .mks-sw .tr{flex:0 0 34px;height:19px;border-radius:10px;background:rgba(128,128,128,.55);position:relative;margin-top:1px;transition:background .15s}
+    .mks-dash .mks-sw .tr:after{content:'';position:absolute;left:2px;top:2px;width:15px;height:15px;border-radius:50%;background:#fff;transition:left .15s}
+    .mks-dash .mks-sw input:checked+.tr{background:#5cb85c}
+    .mks-dash .mks-sw input:checked+.tr:after{left:17px}
+    .mks-dash .mks-sw small{display:block;opacity:.7;line-height:1.25}
+    .mks-dash .mks-ap-row{display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px dashed rgba(128,128,128,.3)}
+    .mks-dash .mks-ap-row:last-child{border-bottom:0}
+    .mks-dash h5.mks-h{margin:12px 0 6px;font-weight:bold;opacity:.85}
+    .mks-dash .mks-f-fire [data-mks-cat]:not([data-mks-cat=fire]),.mks-dash .mks-f-police [data-mks-cat]:not([data-mks-cat=police]),.mks-dash .mks-f-ambulance [data-mks-cat]:not([data-mks-cat=ambulance]){display:none!important}
+    .mks-activity{overflow:hidden;text-overflow:ellipsis}
+    /* Phones (e.g. Firefox on Android): full-screen dashboard, scrollable tab bar, wrapping rows, bigger touch targets */
+    @media (max-width:760px){
+      .mks-dash{left:0;right:0;top:0;bottom:0;width:100%;height:100vh;height:100dvh;border-radius:0;z-index:10000;font-size:14px}
+      .mks-dash .mks-head{padding:10px 12px;gap:8px}
+      .mks-dash .mks-balance{font-size:12px}
+      .mks-dash .mks-head a{font-size:20px;padding:4px 8px}
+      .mks-dash .mks-main{flex-direction:column}
+      .mks-dash .mks-nav{flex:0 0 auto;flex-direction:row;overflow-x:auto;overflow-y:hidden;border-right:0;border-bottom:1px solid rgba(128,128,128,.35);padding:6px;gap:4px;-webkit-overflow-scrolling:touch}
+      .mks-dash .mks-tab{flex:0 0 auto;white-space:nowrap;padding:10px 12px;font-size:14px}
+      .mks-dash .mks-content{padding:8px 10px 60px}
+      .mks-dash .mks-card>summary{padding:12px;font-size:14px}
+      .mks-dash .mks-card>.mks-card-body{padding:2px 10px 12px}
+      .mks-dash .mks-tiles{grid-template-columns:repeat(2,1fr)}
+      .mks-dash .mks-tile .v{font-size:18px}
+      .mks-dash .mks-switches{grid-template-columns:1fr;gap:12px}
+      .mks-dash .mks-sw{gap:10px}
+      .mks-dash .mks-sw .tr{flex-basis:42px;height:24px;border-radius:12px}
+      .mks-dash .mks-sw .tr:after{width:20px;height:20px}
+      .mks-dash .mks-sw input:checked+.tr:after{left:20px}
+      .mks-dash .btn-xs,.mks-dash .btn-sm{padding:8px 12px;font-size:13px;line-height:1.3;min-height:36px;margin-top:2px}
+      .mks-dash .mks-actions .btn{flex:1 1 45%}
+      .mks-dash [style*="space-between"]{flex-wrap:wrap;gap:4px 8px!important}
+      .mks-dash [style*="nowrap"]{white-space:normal!important}
+      .mks-dash table{display:block;max-width:100%;overflow-x:auto}
+      .mks-dash{word-break:break-word}
+      .mks-dash .mks-ap-row{flex-direction:column;gap:0}
+      .mks-dash .mks-ap-row span:last-child{text-align:left!important}
+      .mks-launcher{padding:10px 14px!important;font-size:15px!important}
+      .mks-activity{left:12px!important;right:12px;bottom:64px!important;max-width:none!important}
+      .mks-activity>div{white-space:normal!important}
+    }`;
+
+  function injectDashboardStyles() {
+    if (document.getElementById('mks-dash-css')) return;
+    const style = document.createElement('style');
+    style.id = 'mks-dash-css';
+    style.textContent = DASH_CSS;
+    document.head.append(style);
+  }
+
+  /** Short title + one-line hint per switch (the long SETTINGS label stays as tooltip) and the group it lives in. */
+  const SETTING_GROUPS = [
+    {
+      title: '🤖 Autopiloot',
+      keys: {
+        autoAlarm: ['Meldingen zelf alarmeren', 'Beste opbrengst eerst, alleen als alles vrij is'],
+        autoSmartDispatch: ['Vastgelopen meldingen oplossen', 'Voertuigen terughalen en opnieuw alarmeren'],
+        skipUnstaffedPolice: ['Politie/ambu overslaan bij tekort', 'Pure politie- of ambulancemeldingen wachten tot je genoeg eenheden hebt'],
+        autoAbandonImpossible: ['Onmogelijke meldingen loslaten', 'Voertuigen terug naar post als je een melding nooit kunt voltooien'],
+        completeOnly: ['Alleen als alles vrij is', 'Anders de melding overslaan'],
+        autoReleasePrisoners: ['Arrestant vrijlaten zonder cel', 'Zodat de politie weer vrij is'],
+        autoFireNames: ['Specials automatisch een VRU-naam geven', 'Bijvoorbeeld DA-VL'],
+      },
+    },
+    {
+      title: '🏗️ Personeel & taken',
+      keys: {
+        autoHire: ['Werving automatisch verlengen', 'Brandweer, politie en ambulance bij een tekort'],
+        autoClaimTasks: ['Taken automatisch claimen', 'Beloningen worden zelf opgehaald'],
+      },
+    },
+    {
+      title: '🚨 Alarmeren in het meldingsvenster',
+      keys: {
+        dispatchAssist: ['Alarmeerhulp', 'Vinkt de juiste voertuigen alvast aan; jij drukt op Alarmeren'],
+        queueBusyVehicles: ['Dooralarmeren bij tekort', 'Zet een voertuig in de wachtrij dat elders nog bezig is'],
+        autoReturnSurplus: ['Overbodige voertuigen terugsturen', 'Als er niets meer ontbreekt'],
+        eventPriority: ['Evenementen bovenaan', 'In de prioriteiten en de werklijst'],
+        worklist: ['Werklijst', '"Alarmeren → volgende uit mijn lijst"'],
+      },
+    },
+    {
+      title: '📊 Overzicht & waarschuwingen',
+      keys: {
+        activityBar: ['Statusbalk onderin', 'Wat het script nu doet en wanneer de volgende ronde komt'],
+        coverageMap: ['Dekkingskaart', 'Vrije TS per post'],
+        stuckWarnings: ['Waarschuwing vergeten voertuigen', 'Voertuigen die al uren ergens staan'],
+      },
+    },
+    {
+      title: '🏠 Home Assistant & techniek',
+      keys: {
+        sendCompleted: ['HA: melding afgerond', 'Stuurt een signaal naar je lamp'],
+        sendMissing: ['HA: missende voertuigen', 'Stuurt een signaal als er voertuigen ontbreken'],
+        debug: ['Debug-log', 'Toont elke stap in de console (F12)'],
+      },
+    },
+  ];
+
+  /** One iOS-style switch row bound to a setting. `titleOverride` for the compact quick switches. */
+  function switchRow(key, titleOverride) {
+    const def = SETTINGS.find((s) => s.key === key);
+    if (!def) return document.createElement('span');
+    const info = SETTING_GROUPS.map((g) => g.keys[key]).find(Boolean) || [def.label, ''];
+    const label = document.createElement('label');
+    label.className = 'mks-sw';
+    label.title = def.label;
+    label.innerHTML = `<input type="checkbox"${setting(key) ? ' checked' : ''}><span class="tr"></span>
+      <span>${escapeHtml(titleOverride || info[0])}${def.needsReload ? ' <small style="display:inline">(na herladen)</small>' : ''}${info[1] ? `<small>${escapeHtml(info[1])}</small>` : ''}</span>`;
+    label.querySelector('input').addEventListener('change', (e) => {
+      GM_setValue(`opt_${key}`, e.target.checked);
+      if (key === 'coverageMap') updateCoverageMap().catch(() => {});
+      document.querySelectorAll(`.mks-dash input[data-mks-key="${key}"]`).forEach((i) => {
+        i.checked = e.target.checked;
+      });
+    });
+    label.querySelector('input').dataset.mksKey = key;
+    return label;
+  }
+
+  /** Settings tab: switches in groups, plus Home Assistant and sync status. */
+  function renderSettingsGrouped() {
+    const wrap = document.createElement('div');
+    const placed = new Set();
+    SETTING_GROUPS.forEach((g) => {
+      const keys = Object.keys(g.keys).filter((k) => SETTINGS.some((s) => s.key === k));
+      keys.forEach((k) => placed.add(k));
+      const head = document.createElement('h5');
+      head.className = 'mks-h';
+      head.textContent = g.title;
+      const grid = document.createElement('div');
+      grid.className = 'mks-switches';
+      keys.forEach((k) => grid.append(switchRow(k)));
+      wrap.append(head, grid);
+    });
+    const rest = SETTINGS.filter((s) => !placed.has(s.key));
+    if (rest.length) {
+      const head = document.createElement('h5');
+      head.className = 'mks-h';
+      head.textContent = 'Overig';
+      const grid = document.createElement('div');
+      grid.className = 'mks-switches';
+      rest.forEach((s) => grid.append(switchRow(s.key)));
+      wrap.append(head, grid);
+    }
+    const info = document.createElement('div');
+    info.style.marginTop = '12px';
+    info.innerHTML = `<small class="text-muted">Home Assistant: ${
+      CONFIG.webhookId ? 'webhook ingesteld' : 'geen webhook (Tampermonkey-menu → Home Assistant instellen)'
+    }<br>${escapeHtml(syncStatusText())}</small>`;
+    wrap.append(info);
+    return wrap;
+  }
+
+  /**
+   * Live autopilot card: status, countdown to the next round, what it did last, and the switches that steer it.
+   * Updates itself every second while it is on screen.
+   */
+  function renderAutopilotCard() {
+    const wrap = document.createElement('div');
+    const head = document.createElement('div');
+    head.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:6px';
+    const status = document.createElement('div');
+    const rows = document.createElement('div');
+    const switches = document.createElement('div');
+    switches.className = 'mks-switches';
+    switches.style.marginTop = '8px';
+    ['autoAlarm', 'autoSmartDispatch', 'skipUnstaffedPolice', 'autoAbandonImpossible', 'autoHire', 'autoClaimTasks'].forEach((k) => switches.append(switchRow(k)));
+    head.append(status);
+    wrap.append(head, rows, switches);
+
+    const ago = (ts) => {
+      const s = Math.max(0, Math.round((Date.now() - ts) / 1000));
+      return s < 90 ? `${s}s geleden` : `${Math.round(s / 60)} min geleden`;
+    };
+    const update = () => {
+      const pilot = activityTasks.get('Autopiloot');
+      const on = setting('autoAlarm') || setting('autoSmartDispatch');
+      if (!pilot) {
+        status.innerHTML = '<b>Autopiloot</b> <span class="mks-badge">nog niet gestart</span>';
+        return;
+      }
+      const secs = Math.max(0, Math.round((pilot.nextAt - Date.now()) / 1000));
+      const badge = !on
+        ? '<span class="mks-badge">uit</span>'
+        : pilot.running
+          ? '<span class="mks-badge" style="background:#f0ad4e">⏳ bezig</span>'
+          : pilot.error
+            ? '<span class="mks-badge act">⚠️ fout</span>'
+            : '<span class="mks-badge" style="background:#5cb85c">✅ actief</span>';
+      status.innerHTML = `<b>Autopiloot</b> ${badge} <small class="text-muted">${
+        pilot.running ? `draait al ${Math.max(0, Math.round((Date.now() - pilot.startedAt) / 1000))}s` : on ? `volgende ronde over ${secs}s` : 'alle autopiloot-schakelaars staan uit'
+      }${pilot.lastAt ? ` · laatste ronde ${ago(pilot.lastAt)} (${formatSeconds(pilot.lastMs)})` : ''}</small>`;
+      const notes = [...activityTasks.values()].filter((t) => t.note || t.error);
+      const html = notes.length
+        ? notes.map((t) => `<div class="mks-ap-row"><span>${t.error ? '⚠️' : '•'} <b>${escapeHtml(t.name)}</b></span><span style="text-align:right">${escapeHtml(t.error || t.note)}</span></div>`).join('')
+        : '<small class="text-muted">Nog geen resultaten: de eerste ronde komt zo.</small>';
+      if (rows.dataset.html !== html) {
+        rows.dataset.html = html;
+        rows.innerHTML = html;
+      }
+    };
+    update();
+    const timer = setInterval(() => {
+      if (!wrap.isConnected) return clearInterval(timer);
+      if (wrap.closest('.mks-dash')?.style.display === 'none') return;
+      update();
+    }, 1000);
+    return wrap;
+  }
+
+  /** Clickable KPI tile. `tone`: '' | 'warn' | 'good'. */
+  function kpiTile(icon, value, label, tone, onClick) {
+    const t = document.createElement('div');
+    t.className = `mks-tile${tone ? ` ${tone}` : ''}`;
+    t.innerHTML = `<div class="v">${icon} ${escapeHtml(String(value))}</div><div class="l">${escapeHtml(label)}</div>`;
+    if (onClick) t.addEventListener('click', onClick);
+    return t;
+  }
   /* ------------------------------------------------------------------ */
   /* Personnel panel: specialists, binding, transfers, training advice   */
   /* ------------------------------------------------------------------ */
@@ -4055,6 +4548,12 @@
    * One plan for all units: merges the fire plan with the police/ambulance steps (`exp`, already carrying value/cost),
    * always taking the step with the best value per credit first while keeping each list's own order. Pure.
    */
+  /** Which unit a plan step belongs to: fire / police / ambulance (hospital steps count as ambulance). */
+  function planStepCategory(step) {
+    if (!String(step.kind).startsWith('exp-')) return 'fire';
+    return step.key === 'police' || step.key === 'me' ? 'police' : 'ambulance';
+  }
+
   function mergePlans(fire, exp) {
     const rank = (x) => x.value / x.cost;
     const expSorted = [...exp].sort((a, b) => rank(b) - rank(a));
@@ -4197,6 +4696,7 @@
           const row = document.createElement('div');
           row.style.cssText = `display:flex;justify-content:space-between;gap:6px;margin-bottom:6px;${canNow ? '' : 'opacity:.75'}`;
           row.dataset.mksStep = canNow ? 'now' : 'later'; // counted in the collapsed section header
+          row.dataset.mksCat = planStepCategory(step); // filter per unit in the advice tab
           row.innerHTML = `<span>${i + 1}. ${title}<br><small class="text-muted">${formatCredits(step.cost)} · totaal ${formatCredits(cumulative)}${
             canNow ? ' · <span class="text-success"><b>kan nu</b></span>' : ''
           }</small><br><small>${detail}</small></span>`;
@@ -5434,33 +5934,6 @@ ${rows
 
   /* ---------- Settings section in the VRU panel ---------- */
 
-  function renderSettings() {
-    const wrap = document.createElement('div');
-    SETTINGS.forEach(({ key, label, needsReload }) => {
-      const id = `mks-set-${key}`;
-      const row = document.createElement('div');
-      row.className = 'checkbox';
-      row.style.margin = '2px 0';
-      row.innerHTML = `<label for="${id}"><input type="checkbox" id="${id}"${setting(key) ? ' checked' : ''}> ${escapeHtml(label)}${
-        needsReload ? ' <small class="text-muted">(na herladen)</small>' : ''
-      }</label>`;
-      row.querySelector('input').addEventListener('change', (e) => {
-        GM_setValue(`opt_${key}`, e.target.checked);
-        if (key === 'coverageMap') updateCoverageMap().catch(() => {});
-      });
-      wrap.append(row);
-    });
-    const ha = document.createElement('small');
-    ha.className = 'text-muted';
-    ha.textContent = `Home Assistant: ${CONFIG.webhookId ? 'webhook ingesteld' : 'geen webhook (Tampermonkey-menu → Home Assistant instellen)'}`;
-    wrap.append(ha);
-    const sync = document.createElement('small');
-    sync.className = 'text-muted';
-    sync.style.display = 'block';
-    sync.textContent = syncStatusText();
-    wrap.append(sync);
-    return wrap;
-  }
 
 
   /* ------------------------------------------------------------------ */
@@ -8062,7 +8535,9 @@ ${rows
 
   function initActivityBar() {
     if (!isMainPage || activityBar || !setting('activityBar')) return;
+    injectDashboardStyles();
     activityBar = document.createElement('div');
+    activityBar.className = 'mks-activity';
     activityBar.style.cssText =
       'position:fixed;left:84px;bottom:12px;z-index:9998;background:rgba(20,20,20,.85);color:#ddd;font:12px/1.3 sans-serif;padding:5px 10px;border-radius:6px;cursor:pointer;max-width:calc(100vw - 500px);box-shadow:0 1px 4px rgba(0,0,0,.4)';
     activityBar.title = 'Klik voor details van de achtergrondtaken';
