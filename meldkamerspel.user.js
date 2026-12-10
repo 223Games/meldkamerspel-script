@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.75.0
+// @version      7.76.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -2984,26 +2984,51 @@
         staffNote.append(go);
       }
       const planNode = await renderPlan(balance, expansionSteps(expansionStatus(fireStations, buildings), buildings, vehicles, balance, readWaiting()));
+      const costNode = renderCostOverview();
+      costNode.prepend(renameAllButton());
       body.append(
         staffNote,
         card('advice', '🧭 Stappenplan: één budget, meeste opbrengst per credit eerst', planNode, (cc) => ({
           act: cc.querySelectorAll('[data-mks-step="now"]').length,
           opt: cc.querySelectorAll('[data-mks-step="later"]').length,
         })),
-        card('advice', '🧑‍🚒 Specialisten & opleidingen (brandweer)', await specialistsNode(), (cc) => ({
-          act: cc.querySelectorAll('[data-mks-specialist="act"], [data-mks-training="act"]').length,
-          opt: cc.querySelectorAll('[data-mks-specialist="opt"], [data-mks-training="opt"]').length,
-        })),
-        card('advice', '💶 Kosten & volgorde per soort (politie, ambulance, ME)', renderExpansion(fireStations, buildings, balance, vehicles, readWaiting()), null, { open: false }),
+        ...[
+          ['fire', '🧑‍🚒', 'Specialisten & opleidingen', await specialistsNode(), (cc) => ({
+            act: cc.querySelectorAll('[data-mks-specialist="act"], [data-mks-training="act"]').length,
+            opt: cc.querySelectorAll('[data-mks-specialist="opt"], [data-mks-training="opt"]').length,
+          })],
+          ['police', '🚓', 'Specialisten & opleidingen', renderUnitSpecialists('police', buildings, vehicles), null],
+          ['ambulance', '🚑', 'Specialisten & opleidingen', renderUnitSpecialists('ambulance', buildings, vehicles), null],
+        ].map(([cat, icon, title, node, count]) => {
+          const c2 = card('advice', `${icon} ${title} (${{ fire: 'brandweer', police: 'politie', ambulance: 'ambulance' }[cat]})`, node, count);
+          c2.dataset.mksCat = cat; // the whole card follows the unit filter, not only its content
+          return c2;
+        }),
+        card('advice', '💶 Kosten per eenheid', costNode, null, { open: false }),
       );
       wrap.append(pills, body);
       applyFilter();
       return wrap;
     }
 
+    /** One button to rename all police / ambulance vehicles to the real call signs (kept from the old expansion card). */
+    function renameAllButton() {
+      const a = document.createElement('a');
+      a.href = '#';
+      a.className = 'btn btn-xs btn-warning';
+      a.style.marginBottom = '8px';
+      a.textContent = '🔁 Alle politie- en ambulancevoertuigen nu hernoemen';
+      a.addEventListener('click', async (e) => {
+        e.preventDefault();
+        a.textContent = 'Bezig…';
+        const n = await forceRenameExpansion().catch(() => -1);
+        a.textContent = n < 0 ? 'Mislukt, probeer opnieuw' : `${n} hernoemd`;
+      });
+      return a;
+    }
+
     async function specialistsNode() {
       const node = merged([['Ontdekt & thuiskazerne', await renderSpecialists()], ['Wachtrij voor de academie', await renderTraining()]]);
-      node.dataset.mksCat = 'fire';
       return node;
     }
 
@@ -7472,6 +7497,7 @@ ${rows
   function policeAmbulanceSpecials(buildings, vehicles) {
     const steps = [];
     const blocked = [];
+    const rows = []; // one overview row per item (owned / blocked / still to do), for the specialists card
     const groups = { hq: buildings.filter((b) => b.building_type === BUILDING.POLICE_HQ), police: buildings.filter((b) => POLICE_SHOP_TYPES.includes(b.building_type)), ambulance: buildings.filter((b) => AMBULANCE_SHOP_TYPES.includes(b.building_type)) };
     // Earlier items in this list already pay for an extension / level on the same building: do not charge it twice
     const plannedExt = new Set();
@@ -7483,17 +7509,32 @@ ${rows
     const slotsFree = (b) => Math.max(0, (b.level || 0) + 1 + (extra[b.id] || 0) - vehicles.filter((v) => v.building_id === b.id).length - (used[b.id] || 0));
     POLICE_AMBULANCE_SPECIALS.forEach((item) => {
       const posts = item.hq ? groups.hq : groups[item.cat];
-      if (!posts.length) return;
+      const row = { item, cat: item.cat, status: 'todo', reason: '', ext: item.ext ? 'missing' : null, waitDays: 0, academy: academyOf(item) };
+      rows.push(row);
+      if (!posts.length) {
+        row.status = 'nopost';
+        row.reason = item.hq ? 'nog geen hoofdbureau' : item.cat === 'police' ? 'nog geen politiebureau' : 'nog geen ambulancepost';
+        return;
+      }
       const ownedCount = vehicles.filter((v) => item.re.test(v.caption || '') && posts.some((b) => b.id === v.building_id)).length;
-      if (ownedCount >= (item.minOwned || 1)) return; // already owned
+      if (ownedCount >= (item.minOwned || 1)) { // already owned
+        row.status = 'owned';
+        row.ext = item.ext ? 'ready' : null;
+        return;
+      }
       if (item.posts && groups[item.cat].length < item.posts) {
-        blocked.push({ item, reason: `vanaf ${item.posts} ${item.cat === 'police' ? 'politiebureaus' : 'ambulanceposten'} (je hebt er ${groups[item.cat].length})` });
+        const reason = `vanaf ${item.posts} ${item.cat === 'police' ? 'politiebureaus' : 'ambulanceposten'} (je hebt er ${groups[item.cat].length})`;
+        blocked.push({ item, reason });
+        row.status = 'blocked';
+        row.reason = reason;
         return;
       }
       // Berger-G needs the Berger-K extension on the same building first
       const candidates = item.needsExt ? posts.filter((b) => hasExt(b, item.needsExt)) : posts;
       if (!candidates.length) {
         blocked.push({ item, reason: 'eerst Berger-K (uitbreiding) op een bureau' });
+        row.status = 'blocked';
+        row.reason = 'eerst Berger-K (uitbreiding) op een bureau';
         return;
       }
       const best = [...candidates].sort(
@@ -7509,6 +7550,9 @@ ${rows
       const pending = item.ext ? pendingOf(best, item.ext.typeId) : null;
       const waitDays = pending?.available_at ? Math.max(0, Math.ceil((new Date(pending.available_at).getTime() - Date.now()) / 86400e3)) : pending ? 1 : 0;
       const cost = item.price + (extNeeded?.price || 0) + levelCost;
+      row.cost = cost;
+      row.ext = !item.ext ? null : pending ? 'pending' : extNeeded ? 'missing' : 'ready';
+      row.waitDays = waitDays;
       // Education cannot be checked for police/ambulance staff: the value is lowered a bit, and the step says what to arrange
       // Crew: people already needed for the vehicles standing there + this set (unknown count = no gate)
       const crewNow = vehicles.filter((v) => v.building_id === best.id).reduce((n, v) => n + (v.max_personnel_override || 2), 0);
@@ -7529,7 +7573,7 @@ ${rows
         action: `${item.label} kopen`, why: parts.join(' · '), url: `/buildings/${best.id}`, typeId: null,
       });
     });
-    return { steps, blocked };
+    return { steps, blocked, rows };
   }
 
   /**
@@ -7551,6 +7595,33 @@ ${rows
         } · NHT en GGB leid je al op je brandweeracademie op`,
       };
     });
+  }
+
+
+  /**
+   * "Specialisten & opleidingen" for police or ambulance, same idea as the fire one: per special unit what you own, whether its
+   * extension is ready / being built / missing, which education it needs and where that is taught. Education of police and
+   * ambulance staff cannot be read from the game, so it is shown as a to-do, not as a status.
+   */
+  function renderUnitSpecialists(cat, buildings, vehicles) {
+    const wrap = document.createElement('div');
+    const rows = policeAmbulanceSpecials(buildings, vehicles).rows.filter((r) => r.cat === cat);
+    const academyName = { fire: 'je brandweeracademie', police: 'de Politieacademie', ambulance: 'de medische faculteit' };
+    const hasAcademy = (a) => (a === 'fire' ? buildings.some((b) => b.building_type === BUILDING.FIRE_ACADEMY) : a === 'police' ? buildings.some((b) => b.building_type === BUILDING.POLICE_ACADEMY) : buildings.some((b) => b.building_type === BUILDING.MEDICAL_FACULTY));
+    const icon = { owned: '✅', todo: '🛒', blocked: '🔒', nopost: '🔒' };
+    const extText = (r) => (r.ext === 'ready' ? 'uitbreiding klaar' : r.ext === 'pending' ? `⏳ uitbreiding wordt nog gebouwd (±${r.waitDays} d)` : r.ext === 'missing' ? `🧩 uitbreiding ${escapeHtml(r.item.ext.name)} ${formatCredits(r.item.ext.price)}` : '');
+    wrap.innerHTML = rows.length
+      ? rows
+          .map((r) => {
+            const edu = r.item.education
+              ? `🎓 ${escapeHtml(r.item.education)} <span class="text-muted">(${academyName[r.academy]}${hasAcademy(r.academy) ? '' : ': nog geen'})</span>`
+              : '';
+            const bits = [r.status === 'owned' ? 'in bezit' : r.status === 'todo' ? `kopen ${formatCredits(r.cost || r.item.price)}` : escapeHtml(r.reason), extText(r), edu, `${r.item.demand}× gevraagd`].filter(Boolean);
+            return `<div style="margin-bottom:5px"><b>${icon[r.status]} ${escapeHtml(r.item.label)}</b><br><small class="text-muted">${bits.join(' · ')}</small></div>`;
+          })
+          .join('')
+      : '<small class="text-muted">Nog geen gebouw waar dit bij hoort.</small>';
+    return wrap;
   }
   /* ------------------------------------------------------------------ */
   /* Police / ambulance buildings: naming, auto-rename, auto-hire        */
@@ -8039,6 +8110,27 @@ ${rows
           full.length ? ` ${full.length} ${full.length === 1 ? 'gebouw is' : 'gebouwen zijn'} vol: level omhoog (vanaf ${formatCredits(next)}) + extra voertuig loont.` : ' Een extra voertuig of gebouw loont.'
         }`;
       });
+  }
+
+
+  /**
+   * Prices per unit in one place: fire (extensions), police (bureau, head office) and ambulance. Each block carries
+   * data-mks-cat so the advice filter shows only the chosen unit. Prices were read from the game (Dec 2026).
+   */
+  function renderCostOverview() {
+    const wrap = document.createElement('div');
+    const list = (rows) => rows.map(([n, p, note]) => `• <b>${escapeHtml(n)}</b> ${p}${note ? ` <span class="text-muted">(${escapeHtml(note)})</span>` : ''}`).join('<br>');
+    const block = (cat, title, html) => `<div data-mks-cat="${cat}" style="margin-bottom:10px"><b>${title}</b><br><small>${html}</small></div>`;
+    const fireExt = STATION_EXTENSIONS.map((e) => [e.name, formatCredits(e.price), (e.labels || []).slice(0, 4).join(', ')]);
+    wrap.innerHTML =
+      block('fire', '🚒 Brandweer: uitbreidingen op een kazerne', `${list(fireExt)}<br><span class="text-muted">Het voertuig komt daar bovenop; de opleiding volg je op de brandweeracademie (${formatCredits(ACADEMY_PRICE)} voor een eigen).</span>`) +
+      block(
+        'police',
+        '🚓 Politie',
+        `Level omhoog: ${EXPANSION_COSTS.levels.map(([l, c]) => `level ${l} ${formatCredits(c)}`).join(' · ')}<br>${list(EXPANSION_COSTS.vehicles)}<br><span class="text-muted">Uitbreidingen: ${escapeHtml(EXPANSION_COSTS.extensions)}.</span><br><span class="text-muted">Hoofdbureau, uitbreidingen: ${escapeHtml(POLICE_HQ_EXTENSIONS)}.</span><br><span class="text-muted">Hoofdbureau, voertuigen: ${escapeHtml(POLICE_HQ_VEHICLES)}.</span><br><span class="text-muted">Politieacademie: ${formatCredits(500000)}.</span>`,
+      ) +
+      block('ambulance', '🚑 Ambulance', `${list(AMBULANCE_COSTS.vehicles)}<br><span class="text-muted">Uitbreidingen: ${escapeHtml(AMBULANCE_COSTS.extensions)}.</span><br><span class="text-muted">Medische faculteit: ${formatCredits(500000)}.</span>`);
+    return wrap;
   }
 
   /* ------------------------------------------------------------------ */

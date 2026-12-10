@@ -440,26 +440,51 @@
         staffNote.append(go);
       }
       const planNode = await renderPlan(balance, expansionSteps(expansionStatus(fireStations, buildings), buildings, vehicles, balance, readWaiting()));
+      const costNode = renderCostOverview();
+      costNode.prepend(renameAllButton());
       body.append(
         staffNote,
         card('advice', '🧭 Stappenplan: één budget, meeste opbrengst per credit eerst', planNode, (cc) => ({
           act: cc.querySelectorAll('[data-mks-step="now"]').length,
           opt: cc.querySelectorAll('[data-mks-step="later"]').length,
         })),
-        card('advice', '🧑‍🚒 Specialisten & opleidingen (brandweer)', await specialistsNode(), (cc) => ({
-          act: cc.querySelectorAll('[data-mks-specialist="act"], [data-mks-training="act"]').length,
-          opt: cc.querySelectorAll('[data-mks-specialist="opt"], [data-mks-training="opt"]').length,
-        })),
-        card('advice', '💶 Kosten & volgorde per soort (politie, ambulance, ME)', renderExpansion(fireStations, buildings, balance, vehicles, readWaiting()), null, { open: false }),
+        ...[
+          ['fire', '🧑‍🚒', 'Specialisten & opleidingen', await specialistsNode(), (cc) => ({
+            act: cc.querySelectorAll('[data-mks-specialist="act"], [data-mks-training="act"]').length,
+            opt: cc.querySelectorAll('[data-mks-specialist="opt"], [data-mks-training="opt"]').length,
+          })],
+          ['police', '🚓', 'Specialisten & opleidingen', renderUnitSpecialists('police', buildings, vehicles), null],
+          ['ambulance', '🚑', 'Specialisten & opleidingen', renderUnitSpecialists('ambulance', buildings, vehicles), null],
+        ].map(([cat, icon, title, node, count]) => {
+          const c2 = card('advice', `${icon} ${title} (${{ fire: 'brandweer', police: 'politie', ambulance: 'ambulance' }[cat]})`, node, count);
+          c2.dataset.mksCat = cat; // the whole card follows the unit filter, not only its content
+          return c2;
+        }),
+        card('advice', '💶 Kosten per eenheid', costNode, null, { open: false }),
       );
       wrap.append(pills, body);
       applyFilter();
       return wrap;
     }
 
+    /** One button to rename all police / ambulance vehicles to the real call signs (kept from the old expansion card). */
+    function renameAllButton() {
+      const a = document.createElement('a');
+      a.href = '#';
+      a.className = 'btn btn-xs btn-warning';
+      a.style.marginBottom = '8px';
+      a.textContent = '🔁 Alle politie- en ambulancevoertuigen nu hernoemen';
+      a.addEventListener('click', async (e) => {
+        e.preventDefault();
+        a.textContent = 'Bezig…';
+        const n = await forceRenameExpansion().catch(() => -1);
+        a.textContent = n < 0 ? 'Mislukt, probeer opnieuw' : `${n} hernoemd`;
+      });
+      return a;
+    }
+
     async function specialistsNode() {
       const node = merged([['Ontdekt & thuiskazerne', await renderSpecialists()], ['Wachtrij voor de academie', await renderTraining()]]);
-      node.dataset.mksCat = 'fire';
       return node;
     }
 

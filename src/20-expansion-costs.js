@@ -93,3 +93,24 @@
         }`;
       });
   }
+
+
+  /**
+   * Prices per unit in one place: fire (extensions), police (bureau, head office) and ambulance. Each block carries
+   * data-mks-cat so the advice filter shows only the chosen unit. Prices were read from the game (Dec 2026).
+   */
+  function renderCostOverview() {
+    const wrap = document.createElement('div');
+    const list = (rows) => rows.map(([n, p, note]) => `• <b>${escapeHtml(n)}</b> ${p}${note ? ` <span class="text-muted">(${escapeHtml(note)})</span>` : ''}`).join('<br>');
+    const block = (cat, title, html) => `<div data-mks-cat="${cat}" style="margin-bottom:10px"><b>${title}</b><br><small>${html}</small></div>`;
+    const fireExt = STATION_EXTENSIONS.map((e) => [e.name, formatCredits(e.price), (e.labels || []).slice(0, 4).join(', ')]);
+    wrap.innerHTML =
+      block('fire', '🚒 Brandweer: uitbreidingen op een kazerne', `${list(fireExt)}<br><span class="text-muted">Het voertuig komt daar bovenop; de opleiding volg je op de brandweeracademie (${formatCredits(ACADEMY_PRICE)} voor een eigen).</span>`) +
+      block(
+        'police',
+        '🚓 Politie',
+        `Level omhoog: ${EXPANSION_COSTS.levels.map(([l, c]) => `level ${l} ${formatCredits(c)}`).join(' · ')}<br>${list(EXPANSION_COSTS.vehicles)}<br><span class="text-muted">Uitbreidingen: ${escapeHtml(EXPANSION_COSTS.extensions)}.</span><br><span class="text-muted">Hoofdbureau, uitbreidingen: ${escapeHtml(POLICE_HQ_EXTENSIONS)}.</span><br><span class="text-muted">Hoofdbureau, voertuigen: ${escapeHtml(POLICE_HQ_VEHICLES)}.</span><br><span class="text-muted">Politieacademie: ${formatCredits(500000)}.</span>`,
+      ) +
+      block('ambulance', '🚑 Ambulance', `${list(AMBULANCE_COSTS.vehicles)}<br><span class="text-muted">Uitbreidingen: ${escapeHtml(AMBULANCE_COSTS.extensions)}.</span><br><span class="text-muted">Medische faculteit: ${formatCredits(500000)}.</span>`);
+    return wrap;
+  }
