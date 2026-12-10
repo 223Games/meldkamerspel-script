@@ -471,6 +471,7 @@
         showToast(`Autopilot: ${plan.target.caption} ${ok ? 'gealarmeerd' : 'klaargezet'}`);
         activityNote('Autopiloot', `${plan.target.caption} ${ok ? 'gealarmeerd' : 'klaargezet'} (${formatClock(Date.now())})`);
       }
+      let recalledAny = false;
       // Missions that grew beyond what you own can never be completed: send their vehicles home so they are free again
       if (setting('autoAbandonImpossible')) {
         const patientIds = new Set(
@@ -482,13 +483,20 @@
         for (const a of abandon) {
           const n = await recallVehicles(a.mission.id, a.vehicles.map((v) => v.id)).catch(() => 0);
           if (n) {
+            recalledAny = true;
             showToast(`Autopilot: ${n} voertuigen terug naar post (${a.mission.caption.slice(0, 30)} is niet te voltooien)`);
             activityNote('Autopiloot', `${n} voertuigen terug naar post: ${a.mission.caption.slice(0, 30)} is niet te voltooien (${formatClock(Date.now())})`);
           }
         }
       }
       // After the recalls: alarm everything that can be completed, best-paying first
-      await autoAlarmRound(missionRows, credits, 50, vehicles, types);
+      // Vehicles that were just sent home are free again after a moment: re-read them, so they go straight to missions that CAN be completed
+      let freshVehicles = vehicles;
+      if (recalledAny) {
+        await new Promise((r) => setTimeout(r, 4000));
+        freshVehicles = await fetchJson('/api/vehicles', { fresh: true }).catch(() => vehicles);
+      }
+      await autoAlarmRound(missionRows, credits, 50, freshVehicles, types);
     } catch (e) {
       log('smart dispatch', e);
     } finally {

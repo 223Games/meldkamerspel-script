@@ -91,6 +91,7 @@
         skipUnstaffedPolice: ['Politie/ambu overslaan bij tekort', 'Pure politie- of ambulancemeldingen wachten tot je genoeg eenheden hebt'],
         autoAbandonImpossible: ['Onmogelijke meldingen loslaten', 'Voertuigen terug naar post als je een melding nooit kunt voltooien'],
         completeOnly: ['Alleen als alles vrij is', 'Anders de melding overslaan'],
+        autoAckRadio: ['Uitgebreide incidenten bevestigen', 'Radiobericht "Begrepen" zelf indrukken als een brand of incident groter wordt'],
         autoReleasePrisoners: ['Arrestant vrijlaten zonder cel', 'Zodat de politie weer vrij is'],
         autoFireNames: ['Specials automatisch een VRU-naam geven', 'Bijvoorbeeld DA-VL'],
       },
@@ -198,7 +199,7 @@
     const switches = document.createElement('div');
     switches.className = 'mks-switches';
     switches.style.marginTop = '8px';
-    ['autoAlarm', 'autoSmartDispatch', 'skipUnstaffedPolice', 'autoAbandonImpossible', 'autoHire', 'autoClaimTasks'].forEach((k) => switches.append(switchRow(k)));
+    ['autoAlarm', 'autoSmartDispatch', 'skipUnstaffedPolice', 'autoAbandonImpossible', 'autoAckRadio', 'autoHire', 'autoClaimTasks'].forEach((k) => switches.append(switchRow(k)));
     head.append(status);
     wrap.append(head, rows, switches);
 

@@ -96,3 +96,29 @@
       hospitalBusy = false;
     }
   }
+
+
+  /**
+   * "Begrepen" buttons of radio messages that only say an incident grew ("Het incident … heeft zich uitgebreid"). Those sit in
+   * the important-messages list until someone confirms them; nothing has to be decided, so the script confirms them. Other
+   * radio messages (hospital choice, prisoners) are never touched. Pure: returns the buttons.
+   */
+  function escalationAckButtons(root = document) {
+    return [...root.querySelectorAll('.radio_message')]
+      .filter((m) => /heeft zich uitgebreid/i.test(m.textContent))
+      .map((m) => m.querySelector('.radio_message_close'))
+      .filter(Boolean);
+  }
+
+  /** Confirms the "incident has expanded" radio messages (at most 20 per round). */
+  function acknowledgeEscalations() {
+    if (!setting('autoAckRadio')) return 0;
+    const buttons = escalationAckButtons(document).slice(0, 20);
+    buttons.forEach((b) => b.click());
+    if (buttons.length) {
+      activityNote('Radio', `${buttons.length} "incident uitgebreid"-bericht(en) begrepen, autopilot kijkt direct of er genoeg voertuigen zijn (${formatClock(Date.now())})`);
+      // The incident now needs more: check right away what exists and can be freed (recall / alarm), not at the next 45 s round
+      setTimeout(() => runSmartDispatch().catch(() => {}), 3000);
+    }
+    return buttons.length;
+  }

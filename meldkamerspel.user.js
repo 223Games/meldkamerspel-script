@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.77.0
+// @version      7.78.1
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -80,6 +80,7 @@
     { key: 'autoSmartDispatch', label: 'Autopiloot: vastgelopen meldingen automatisch oplossen (voertuigen terughalen + alarmeren)', def: true },
     { key: 'skipUnstaffedPolice', label: 'Autopiloot: pure politie-/ambulancemeldingen overslaan zolang je niet genoeg vrije eenheden hebt om ze te vullen', def: true },
     { key: 'autoAbandonImpossible', label: 'Autopiloot: voertuigen terugsturen naar post bij een melding die je nooit kunt voltooien (te groot geworden)', def: true },
+    { key: 'autoAckRadio', label: 'Radiobericht "incident heeft zich uitgebreid" (status 7) zelf op Begrepen zetten', def: true },
     { key: 'autoReleasePrisoners', label: 'Arrestant vrijlaten als je geen cel hebt (zodat de politie weer vrij is)', def: true },
     { key: 'activityBar', label: 'Statusbalk onderin: wat het script nu doet en wanneer de volgende ronde komt', def: true },
     { key: 'autoFireNames', label: 'Brandweer: specials zonder VRU-naam (bijv. DA-VL) automatisch een passende naam geven', def: true },
@@ -3540,6 +3541,7 @@
         skipUnstaffedPolice: ['Politie/ambu overslaan bij tekort', 'Pure politie- of ambulancemeldingen wachten tot je genoeg eenheden hebt'],
         autoAbandonImpossible: ['Onmogelijke meldingen loslaten', 'Voertuigen terug naar post als je een melding nooit kunt voltooien'],
         completeOnly: ['Alleen als alles vrij is', 'Anders de melding overslaan'],
+        autoAckRadio: ['Uitgebreide incidenten bevestigen', 'Radiobericht "Begrepen" zelf indrukken als een brand of incident groter wordt'],
         autoReleasePrisoners: ['Arrestant vrijlaten zonder cel', 'Zodat de politie weer vrij is'],
         autoFireNames: ['Specials automatisch een VRU-naam geven', 'Bijvoorbeeld DA-VL'],
       },
@@ -3647,7 +3649,7 @@
     const switches = document.createElement('div');
     switches.className = 'mks-switches';
     switches.style.marginTop = '8px';
-    ['autoAlarm', 'autoSmartDispatch', 'skipUnstaffedPolice', 'autoAbandonImpossible', 'autoHire', 'autoClaimTasks'].forEach((k) => switches.append(switchRow(k)));
+    ['autoAlarm', 'autoSmartDispatch', 'skipUnstaffedPolice', 'autoAbandonImpossible', 'autoAckRadio', 'autoHire', 'autoClaimTasks'].forEach((k) => switches.append(switchRow(k)));
     head.append(status);
     wrap.append(head, rows, switches);
 
@@ -7775,6 +7777,7 @@ ${rows
   function startExpansionOps() {
     trackedInterval('Politie/ambulance-taken', runExpansionOps, 5 * 60e3, 5000);
     trackedInterval('Ziekenhuis/cel', answerHospitalRequests, 20e3, 8000);
+    trackedInterval('Radio', acknowledgeEscalations, 15e3, 6000);
     trackedInterval('Brandweer-namen', runFireNaming, 5 * 60e3, 12000);
   }
   /* ------------------------------------------------------------------ */
@@ -8018,6 +8021,32 @@ ${rows
     } finally {
       hospitalBusy = false;
     }
+  }
+
+
+  /**
+   * "Begrepen" buttons of radio messages that only say an incident grew ("Het incident … heeft zich uitgebreid"). Those sit in
+   * the important-messages list until someone confirms them; nothing has to be decided, so the script confirms them. Other
+   * radio messages (hospital choice, prisoners) are never touched. Pure: returns the buttons.
+   */
+  function escalationAckButtons(root = document) {
+    return [...root.querySelectorAll('.radio_message')]
+      .filter((m) => /heeft zich uitgebreid/i.test(m.textContent))
+      .map((m) => m.querySelector('.radio_message_close'))
+      .filter(Boolean);
+  }
+
+  /** Confirms the "incident has expanded" radio messages (at most 20 per round). */
+  function acknowledgeEscalations() {
+    if (!setting('autoAckRadio')) return 0;
+    const buttons = escalationAckButtons(document).slice(0, 20);
+    buttons.forEach((b) => b.click());
+    if (buttons.length) {
+      activityNote('Radio', `${buttons.length} "incident uitgebreid"-bericht(en) begrepen, autopilot kijkt direct of er genoeg voertuigen zijn (${formatClock(Date.now())})`);
+      // The incident now needs more: check right away what exists and can be freed (recall / alarm), not at the next 45 s round
+      setTimeout(() => runSmartDispatch().catch(() => {}), 3000);
+    }
+    return buttons.length;
   }
 
   /* ------------------------------------------------------------------ */
@@ -8713,6 +8742,7 @@ ${rows
         showToast(`Autopilot: ${plan.target.caption} ${ok ? 'gealarmeerd' : 'klaargezet'}`);
         activityNote('Autopiloot', `${plan.target.caption} ${ok ? 'gealarmeerd' : 'klaargezet'} (${formatClock(Date.now())})`);
       }
+      let recalledAny = false;
       // Missions that grew beyond what you own can never be completed: send their vehicles home so they are free again
       if (setting('autoAbandonImpossible')) {
         const patientIds = new Set(
@@ -8724,13 +8754,20 @@ ${rows
         for (const a of abandon) {
           const n = await recallVehicles(a.mission.id, a.vehicles.map((v) => v.id)).catch(() => 0);
           if (n) {
+            recalledAny = true;
             showToast(`Autopilot: ${n} voertuigen terug naar post (${a.mission.caption.slice(0, 30)} is niet te voltooien)`);
             activityNote('Autopiloot', `${n} voertuigen terug naar post: ${a.mission.caption.slice(0, 30)} is niet te voltooien (${formatClock(Date.now())})`);
           }
         }
       }
       // After the recalls: alarm everything that can be completed, best-paying first
-      await autoAlarmRound(missionRows, credits, 50, vehicles, types);
+      // Vehicles that were just sent home are free again after a moment: re-read them, so they go straight to missions that CAN be completed
+      let freshVehicles = vehicles;
+      if (recalledAny) {
+        await new Promise((r) => setTimeout(r, 4000));
+        freshVehicles = await fetchJson('/api/vehicles', { fresh: true }).catch(() => vehicles);
+      }
+      await autoAlarmRound(missionRows, credits, 50, freshVehicles, types);
     } catch (e) {
       log('smart dispatch', e);
     } finally {
