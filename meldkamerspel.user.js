@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.69.0
+// @version      7.69.1
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -5708,6 +5708,8 @@ ${rows
     data.idleTrained.forEach(({ education, types, owned, posts }) => {
       const eduKey = data.keyOf ? data.keyOf(education) : null;
       const trainedAt = (st) => (eduKey ? data.people.filter((p) => p.buildingId === st.id && p.keys.includes(eduKey)).length : 0);
+      // Station extension a post still needs for any of these vehicles (null = none, or it has it)
+      const needExt = (st) => types.map((t) => stationExtensionNeeded({ name: t.name, typeId: t.typeId }, st)).find(Boolean) || null;
       // Real VRU place per vehicle type; "open" = no such car there yet
       const placed = types
         .map((t) => ({ t, home: specialistHome({ name: t.name, education, shop: { typeId: t.typeId } }, data.stations, data.stationRows) }))
@@ -5725,9 +5727,13 @@ ${rows
       } else if (placed.length) {
         advice = `✅ Staat al op de VRU-plek (${placed.map((x) => shortPost(x.home.station.caption)).join(', ')}). Deze extra opgeleiden wachten op een tweede auto.`;
       } else {
-        target = posts[0].station;
+        // Prefer a post that already has the station extension (WO: Waterongevallenbestrijding, 400.000)
+        target = (posts.find((x) => !needExt(x.station)) || posts[0]).station;
         advice = `Geen VRU-plek bekend: een (extra) auto op ${shortPost(target.caption)} is meteen bemand.`;
       }
+      const missingExt = target ? needExt(target) : null;
+      if (missingExt)
+        advice = `${advice.replace(' is meteen bemand.', ' heeft de bemanning.')} ⏳ <b>Eerst de uitbreiding ${escapeHtml(missingExt.name)}</b> (${formatCredits(missingExt.price)}) op deze post: zonder die kun je de auto daar niet kopen.`;
       const abbr = [...new Set(types.map((t) => t.name.split(/\s+/)[0]))];
       const typeText = abbr.slice(0, 4).join(' / ') + (abbr.length > 4 ? ` +${abbr.length - 4}` : '');
       const list = posts.map((x) => `${shortPost(x.station.caption)} (${x.idle})`).join(', ');
@@ -5741,10 +5747,11 @@ ${rows
         const a = document.createElement('a');
         a.href = '#';
         a.className = 'btn btn-xs btn-default';
-        a.textContent = 'Winkel';
+        a.textContent = missingExt ? 'Uitbreiding' : 'Winkel';
+        if (missingExt) a.className = 'btn btn-xs btn-warning';
         a.addEventListener('click', (e) => {
           e.preventDefault();
-          openLightbox(`/buildings/${target.id}/vehicles/new`);
+          openLightbox(missingExt ? `/buildings/${target.id}` : `/buildings/${target.id}/vehicles/new`);
         });
         row.append(a);
       }
