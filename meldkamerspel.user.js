@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.80.0
+// @version      7.80.1
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -7639,7 +7639,8 @@ ${rows
       const eduState = item.education ? educationState(eduInfo) : null;
       row.edu = eduState;
       row.eduInfo = eduInfo;
-      if (eduState === 'none') educationStep(best, item);
+      // Only the vehicles where the education is the one thing still missing get a first step; the others just say it in their row
+      if (eduState === 'none' && !extNeeded && !needsLevel && !crewShort) educationStep(best, item);
       // Education cannot be checked, and a pending extension blocks the purchase for days: both rank the step lower
       const value = (4 + 6 * Math.log10(item.demand)) * (!item.education ? 0.9 : eduState === 'ok' ? 1 : eduState === 'training' ? 0.6 : eduState === 'none' ? 0.3 : academyOf(item) === 'fire' ? 0.7 : 0.4) * (crewShort ? 0.5 : 1) * (pending ? 0.3 : 1);
       const parts = [

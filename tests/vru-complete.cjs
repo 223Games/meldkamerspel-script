@@ -247,13 +247,14 @@ const checks = {
     const find = (res) => res.steps.find((x) => x.action === 'OvD-P (2e) kopen');
     const run = (people, bs = [hq, acad]) => { w.__mks.setPoliceEducation({ 5: people }); return w.__mks.policeAmbulanceSpecials(bs, veh); };
     const none = run([{ education: '', status: 'Beschikbaar', boundVehicleId: null }]);
+    const noisy = none.steps.filter((x) => x.edu && /Mobiele Eenheid|Drone/.test(x.action)).length === 0; // ME/drone still need an extension first
     const training = run([{ education: '', status: 'In opleiding: Officier van Dienst - Politie', boundVehicleId: null }]);
     const ok = run([{ education: 'Officier van Dienst - Politie', status: 'Beschikbaar', boundVehicleId: null }]);
     const bound = run([{ education: 'Officier van Dienst - Politie', status: 'Beschikbaar', boundVehicleId: 1 }]);
     const noAcademy = run([{ education: '', status: 'Beschikbaar', boundVehicleId: null }], [hq]);
     const ovdEdu = (res) => res.steps.filter((x) => x.edu && /Officier van Dienst/.test(x.action));
     const eduStep = ovdEdu(none)[0];
-    const res = !!eduStep && eduStep.tier === 0 && eduStep.cost === 0 && /Politie Academie/.test(eduStep.why) && eduStep.url === '/buildings/8' && find(none).waiting === true &&
+    const res = noisy && !!eduStep && eduStep.tier === 0 && eduStep.cost === 0 && /Politie Academie/.test(eduStep.why) && eduStep.url === '/buildings/8' && find(none).waiting === true &&
       !ovdEdu(training).length && find(training).waiting === false && find(training).value < find(ok).value &&
       !ovdEdu(ok).length && find(ok).eduUnverified === false && /1 opgeleid/.test(find(ok).why) &&
       ovdEdu(bound).length === 1 && ovdEdu(noAcademy)[0].waiting === true;
