@@ -26,6 +26,9 @@
    * "POL 42-01 DA Noodhulp" / "AWB 09-114 <type>", and start hiring where nobody is recruiting and crew is short.
    * `done` = { hired: {buildingId: ts} } so a failed call is not repeated every few seconds.
    */
+  /** The game's NH-O (type 59) counts as a Noodhulp unit: give it the same label as its DA Noodhulp siblings. */
+  const policeLabel = (s) => String(s || '').replace(/^NH-O$/i, 'DA Noodhulp');
+
   function planExpansionOps(buildings, vehicles, now, done = {}, { force = false, onlyBuildingId = null } = {}) {
     const renames = [];
     const buildingRenames = [];
@@ -50,7 +53,7 @@
         const spot = spots.find((sp) => sp.name === (prefix === 'AWB' || code === 'ME' ? rest : m[3] || ''));
         if (force) {
           // Forced: rename every vehicle of this building from scratch, using the game's own type name as label
-          const label = (v) => (v.vehicle_type_caption || (v.caption || '').replace(/^(POL|AWB) \S+ /, '')).trim() || 'Voertuig';
+          const label = (v) => policeLabel((v.vehicle_type_caption || (v.caption || '').replace(/^(POL|AWB) \S+ /, '')).trim()) || 'Voertuig';
           const sorted = [...own].sort((x, y) => x.id - y.id);
           const pools = { amb: spot && prefix === 'AWB' ? callNumbers(spot) : [], rr: spot && prefix === 'AWB' ? soloNumbers(spot) : [] };
           let n = 0;
@@ -78,14 +81,14 @@
         if (prefix === 'POL') {
           numbered.forEach((x) => {
             seq += 1;
-            const to = `${prefix} ${code}-${String(seq).padStart(2, '0')} ${x.m[2]}`;
+            const to = `${prefix} ${code}-${String(seq).padStart(2, '0')} ${prefix === 'POL' ? policeLabel(x.m[2]) : x.m[2]}`;
             if (to !== x.v.caption) renames.push({ id: x.v.id, from: x.v.caption, to });
           });
         }
         own
           .filter((v) => !EXPANSION_NAME_RE.test(v.caption || ''))
           .forEach((v) => {
-            const label = (v.caption || '').trim() || 'Voertuig';
+            const label = (prefix === 'POL' ? policeLabel(v.caption) : (v.caption || '').trim()) || 'Voertuig';
             let to;
             if (prefix === 'AWB' && free.length) to = `${free.shift()}${label}`;
             else {

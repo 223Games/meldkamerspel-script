@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.81.0
+// @version      7.81.1
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -870,7 +870,7 @@
     // and "Ambulance" (type 16). Patient needs ("We benodigen: ambulance") are separate and not part of these requirements.
     // Officier van Dienst - Politie (vehicle type 35, trained crew only; 1966 mission types ask for it)
     ovdp: { label: 'OvD-P', caption: /\bOVD-?P\b/i, typeIds: ['35'], missing: /Officier van Dienst - Politie|\bOvD-?P\b/i },
-    police_cars: { label: 'POL', caption: /Noodhulp|^NH-O$/i, typeIds: ['22'], missing: /Noodhulpeenhe|Politie(auto|bus)|Dienstauto/i },
+    police_cars: { label: 'POL', caption: /Noodhulp|\bNH-O\b/i, typeIds: ['22', '59'], missing: /Noodhulpeenhe|Politie(auto|bus)|Dienstauto/i },
     ambulances: { label: 'AWB', caption: /^(Ambulance|Zorgambulance|B-ambulance|MC-Ambulance|Medium Care)/i, typeIds: ['16'], missing: /^(Ambulance|Zorgambulance|Medium Care)/i },
     battalion_chief_vehicles: {
       label: 'OvD-B',
@@ -7749,6 +7749,9 @@ ${rows
    * "POL 42-01 DA Noodhulp" / "AWB 09-114 <type>", and start hiring where nobody is recruiting and crew is short.
    * `done` = { hired: {buildingId: ts} } so a failed call is not repeated every few seconds.
    */
+  /** The game's NH-O (type 59) counts as a Noodhulp unit: give it the same label as its DA Noodhulp siblings. */
+  const policeLabel = (s) => String(s || '').replace(/^NH-O$/i, 'DA Noodhulp');
+
   function planExpansionOps(buildings, vehicles, now, done = {}, { force = false, onlyBuildingId = null } = {}) {
     const renames = [];
     const buildingRenames = [];
@@ -7773,7 +7776,7 @@ ${rows
         const spot = spots.find((sp) => sp.name === (prefix === 'AWB' || code === 'ME' ? rest : m[3] || ''));
         if (force) {
           // Forced: rename every vehicle of this building from scratch, using the game's own type name as label
-          const label = (v) => (v.vehicle_type_caption || (v.caption || '').replace(/^(POL|AWB) \S+ /, '')).trim() || 'Voertuig';
+          const label = (v) => policeLabel((v.vehicle_type_caption || (v.caption || '').replace(/^(POL|AWB) \S+ /, '')).trim()) || 'Voertuig';
           const sorted = [...own].sort((x, y) => x.id - y.id);
           const pools = { amb: spot && prefix === 'AWB' ? callNumbers(spot) : [], rr: spot && prefix === 'AWB' ? soloNumbers(spot) : [] };
           let n = 0;
@@ -7801,14 +7804,14 @@ ${rows
         if (prefix === 'POL') {
           numbered.forEach((x) => {
             seq += 1;
-            const to = `${prefix} ${code}-${String(seq).padStart(2, '0')} ${x.m[2]}`;
+            const to = `${prefix} ${code}-${String(seq).padStart(2, '0')} ${prefix === 'POL' ? policeLabel(x.m[2]) : x.m[2]}`;
             if (to !== x.v.caption) renames.push({ id: x.v.id, from: x.v.caption, to });
           });
         }
         own
           .filter((v) => !EXPANSION_NAME_RE.test(v.caption || ''))
           .forEach((v) => {
-            const label = (v.caption || '').trim() || 'Voertuig';
+            const label = (prefix === 'POL' ? policeLabel(v.caption) : (v.caption || '').trim()) || 'Voertuig';
             let to;
             if (prefix === 'AWB' && free.length) to = `${free.shift()}${label}`;
             else {
