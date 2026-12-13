@@ -42,7 +42,8 @@
    * list cannot be seen before you own one).
    */
   const FIRE_ACADEMY_EDUCATION = /Berger Training|Noodhulpteam|Geneeskundige bijstand/i;
-  const academyOf = (item) => (!item.education ? null : FIRE_ACADEMY_EDUCATION.test(item.education) ? 'fire' : item.cat);
+  const academyOf = (item) => (!item.education ? null : FIRE_ACADEMY_EDUCATION.test(item.education) ? null : item.cat);
+  // These courses are only offered at the fire academy, which only lists fire stations (verified live): police/ambulance staff cannot take them there, so where they are trained is unknown
 
   /** Real-world places of the two academies (politieacademie.nl: concern location Apeldoorn; UMC Utrecht as the region's medical faculty). */
   const ACADEMY_BUILDS = [
@@ -115,6 +116,7 @@
       const key = `${host.id}:${item.education}`;
       if (eduDone.has(key)) return;
       eduDone.add(key);
+      if (!academyOf(item)) return; // no verified place to train these
       const academy = academyBuilding(academyOf(item));
       steps.push({
         tier: 0, kind: 'special', edu: true, waiting: !academy, value: 40 + 6 * Math.log10(item.demand), cost: 0, key: item.cat, icon: '🎓', title: host.caption, b: host,
@@ -189,7 +191,7 @@
       // Only the vehicles where the education is the one thing still missing get a first step; the others just say it in their row
       if (eduState === 'none' && !extNeeded && !needsLevel && !crewShort) educationStep(best, item);
       // Education cannot be checked, and a pending extension blocks the purchase for days: both rank the step lower
-      const value = (4 + 6 * Math.log10(item.demand)) * (!item.education ? 0.9 : eduState === 'ok' ? 1 : eduState === 'training' ? 0.6 : eduState === 'none' ? 0.3 : academyOf(item) === 'fire' ? 0.7 : 0.4) * (crewShort ? 0.5 : 1) * (pending ? 0.3 : 1);
+      const value = (4 + 6 * Math.log10(item.demand)) * (!item.education ? 0.9 : eduState === 'ok' ? 1 : eduState === 'training' ? 0.6 : eduState === 'none' ? 0.3 : !academyOf(item) ? 0.7 : 0.4) * (crewShort ? 0.5 : 1) * (pending ? 0.3 : 1);
       const parts = [
         pending ? `⏳ uitbreiding ${item.ext.name} wordt nog gebouwd (nog ±${waitDays} dag${waitDays === 1 ? '' : 'en'}): daarna pas kopen` : null,
         extNeeded ? `🧩 eerst uitbreiding ${extNeeded.name} (${formatCredits(extNeeded.price)})` : null,
@@ -201,15 +203,15 @@
             : eduState === 'training'
               ? `🎓 ${eduInfo.training} in opleiding voor ${item.education}: nog even wachten`
               : eduState === 'none'
-                ? `🎓 niemand opgeleid voor ${item.education}: eerst opleiden (stap bovenaan)`
-                : academyOf(item) === 'fire'
-                  ? `🎓 opleiding ${item.education}: volg je op je brandweeracademie`
+                ? (academyOf(item) ? `🎓 niemand opgeleid voor ${item.education}: eerst opleiden (stap bovenaan)` : `🎓 niemand opgeleid voor ${item.education}: de brandweeracademie biedt dit alleen aan brandweerpersoneel aan, zoek waar je dit voor dit bureau kunt volgen`)
+                : !academyOf(item)
+                  ? `🎓 ${item.education} is een brandweercursus: onduidelijk waar je dit voor dit bureau volgt`
                   : `🎓 zorg dat iemand opgeleid is als ${item.education}${academyOf(item) === 'police' ? ' (Politieacademie)' : ' (medische faculteit)'}`
           : null,
         `${item.demand}× gevraagd in meldingtypes`,
       ].filter(Boolean);
       steps.push({
-        tier: 5, kind: 'special', eduUnverified: eduState === 'unknown' && academyOf(item) !== 'fire', waiting: !!pending || eduState === 'none', crewShort, value, cost, key: item.cat, icon: item.cat === 'police' ? '🚔' : '🚑', title: best.caption, b: best,
+        tier: 5, kind: 'special', eduUnverified: eduState === 'unknown' && !!academyOf(item), waiting: !!pending || eduState === 'none', crewShort, value, cost, key: item.cat, icon: item.cat === 'police' ? '🚔' : '🚑', title: best.caption, b: best,
         action: `${item.label} kopen`, why: parts.join(' · '), url: `/buildings/${best.id}`, typeId: null,
       });
     });
@@ -232,7 +234,7 @@
         action: `bouwen (${formatCredits(a.price)})`, typeId: a.typeId, spot: a.spot, eduUnverified: a.cat === 'ambulance',
         why: `📍 ${a.spot.addr} · leidt op voor ${needs.map((i) => i.education).filter((x, k, arr) => arr.indexOf(x) === k).join(', ')} (${demand}× gevraagd in meldingtypes)${
           a.cat === 'ambulance' ? ` · pas zinvol vanaf 8 ambulanceposten (je hebt er ${posts})` : ''
-        } · NHT en GGB leid je al op je brandweeracademie op`,
+        } · let op: NHT, GGB en Berger kun je op de brandweeracademie alleen voor brandweerpersoneel volgen`,
       };
     });
   }
