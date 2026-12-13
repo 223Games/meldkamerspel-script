@@ -2,7 +2,7 @@
 const { JSDOM } = require('jsdom');
 const path = require('path');
 const code = require('fs').readFileSync(path.join(__dirname, '..', 'meldkamerspel.user.js'), 'utf8');
-const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { selectVehicles, vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, vehicleCategories, pickPrisonerLinks, isEscalated, missionValue, planFireRenames, learnSuffixes, missionPriority, sceneCounts, applyUrgency, initActivityBar, trackedInterval, activityNote, activityTasks, isUnstaffedPoliceMission, planAbandon, hopelessMissionIds, specialistHome, specialistReadiness, expansionSteps, stationExtensionNeeded, extensionForVehicle, policeAmbulanceSpecials, academySteps, educationAt, educationState, setPoliceEducation: (v) => { policeEducation = v; }, NON_FIRE_MISSING, parseNextLevelPrice, escalationAckButtons, renderUnitSpecialists, renderCostOverview };\n})();');
+const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { parseCrewPage, carsWithoutCrew, selectVehicles, vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, vehicleCategories, pickPrisonerLinks, isEscalated, missionValue, planFireRenames, learnSuffixes, missionPriority, sceneCounts, applyUrgency, initActivityBar, trackedInterval, activityNote, activityTasks, isUnstaffedPoliceMission, planAbandon, hopelessMissionIds, specialistHome, specialistReadiness, expansionSteps, stationExtensionNeeded, extensionForVehicle, policeAmbulanceSpecials, academySteps, educationAt, educationState, setPoliceEducation: (v) => { policeEducation = v; }, NON_FIRE_MISSING, parseNextLevelPrice, escalationAckButtons, renderUnitSpecialists, renderCostOverview };\n})();');
 if (body === code) throw new Error('footer not found');
 const w = new JSDOM('<div id="mission_list"></div>', { url: 'https://www.meldkamerspel.com/', runScripts: 'outside-only' }).window;
 Object.assign(w, { GM_getValue: (k, d) => d, GM_setValue: () => {}, GM_registerMenuCommand: () => {}, GM_xmlhttpRequest: () => {}, unsafeWindow: w });
@@ -335,6 +335,16 @@ const checks = {
       return [...d.querySelectorAll('.vehicle_checkbox')].filter((c) => c.checked).map((c) => c.value).join();
     };
     return mk('2 Noodhulpeenheden') === '1' && mk('1 NH-O') === '2';
+  })(),
+  crewAssign: (() => {
+    const row = (id, name, st) => `<tr id="personal_${id}"><td>${name}</td><td></td><td>${st}</td><td><a class="btn btn-success" personal_id="${id}" href="/vehicles/9/zuweisungDo/${id}">Voertuig toewijzen</a></td></tr>`;
+    const html = `<script>var personal_max = 2</script><table id="personal_table">${row(1, 'A', '<span class="label"><i>Beschikbaar</i></span>')}${row(2, 'B', '<span class="label">In voertuig: <a href="/vehicles/9">POL 42-01</a></span>')}${row(3, 'C', '<span class="label">In voertuig: <a href="/vehicles/8">POL 42-02</a></span>')}${row(4, 'D', '<span class="label"><i>Beschikbaar</i></span>')}</table>`;
+    const pg = w.__mks.parseCrewPage(new w.DOMParser().parseFromString(html, 'text/html'), 9);
+    const cars = w.__mks.carsWithoutCrew(
+      [{ id: 1, building_id: 5, caption: 'POL 42-04 DA Noodhulp', assigned_personnel_count: null, fms_real: 2 }, { id: 2, building_id: 5, caption: 'POL 42-01 DA Noodhulp', assigned_personnel_count: 0, fms_real: 2 }, { id: 3, building_id: 5, caption: 'POL ME-01 OVD-P', assigned_personnel_count: null, fms_real: 2 }, { id: 4, building_id: 5, caption: 'POL 42-05 DA Noodhulp', assigned_personnel_count: null, fms_real: 3 }],
+      [{ id: 5, building_type: 5 }],
+    );
+    return pg.max === 2 && pg.boundHere === 1 && pg.rows.filter((r) => r.free).map((r) => r.name).join() === 'A,D' && cars.length === 1 && cars[0].id === 1;
   })(),
   opsCloseGap: gap.renames.length === 1 && gap.renames[0].to === 'POL 44-01 DA Noodhulp',
   upgradeStep: upg.length === 1 && upg[0].cost === 10000 && w.__mks.expansionUpgradeSteps([{ id: 1, caption: 'POL 42 Utrecht Noord', building_type: 5, level: 1 }], [{ building_id: 1 }]).length === 0,

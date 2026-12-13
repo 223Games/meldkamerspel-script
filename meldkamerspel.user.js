@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.81.3
+// @version      7.82.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -3011,6 +3011,7 @@
       const planNode = await renderPlan(balance, expansionSteps(expansionStatus(fireStations, buildings), buildings, vehicles, balance, readWaiting()));
       const costNode = renderCostOverview();
       costNode.prepend(renameAllButton());
+      costNode.prepend(assignCrewButton());
       body.append(
         staffNote,
         card('advice', '🧭 Stappenplan: één budget, meeste opbrengst per credit eerst', planNode, (cc) => ({
@@ -3048,6 +3049,22 @@
         a.textContent = 'Bezig…';
         const n = await forceRenameExpansion().catch(() => -1);
         a.textContent = n < 0 ? 'Mislukt, probeer opnieuw' : `${n} hernoemd`;
+      });
+      return a;
+    }
+
+    /** One button: bind free station staff to every basic police/ambulance car that has no crew (such a car cannot be sent out). */
+    function assignCrewButton() {
+      const a = document.createElement('a');
+      a.href = '#';
+      a.className = 'btn btn-xs btn-success';
+      a.style.cssText = 'margin:0 6px 8px 0';
+      a.textContent = '👮 Personeel koppelen aan onbemande politie-/ambulanceauto\'s';
+      a.addEventListener('click', async (e) => {
+        e.preventDefault();
+        a.textContent = 'Bezig…';
+        const r = await assignCrewToCars((i, n) => (a.textContent = `Bezig… ${i}/${n}`)).catch(() => null);
+        a.textContent = !r ? 'Mislukt, probeer opnieuw' : `${r.people} medewerkers gekoppeld aan ${r.cars} auto's${r.short.length ? ` · nog te weinig vrij personeel voor ${r.short.length} (${r.short.slice(0, 3).join(', ')}${r.short.length > 3 ? '…' : ''}): werf meer` : ''}`;
       });
       return a;
     }
@@ -4230,6 +4247,70 @@
     }
   }
 
+  /* ------------------------------------------------------------------ */
+  /* Crew for basic police / ambulance cars: bind free people to a car   */
+  /* ------------------------------------------------------------------ */
+
+  // Basic cars only: specials (OvD-P, ME, drone...) need an education, so those stay a manual / specialist-plan job
+  const BASIC_CREW_CAPTION = /Noodhulp|NH-O|Ambulance/i;
+  const BASIC_CREW_BUILDINGS = new Set(Object.keys(EXPANSION_TYPES).filter((t) => EXPANSION_TYPES[t] !== 'me').map(Number));
+
+  /** Reads the game's "Personeel toewijzen" page of one vehicle (pure). Free = status "Beschikbaar"; bound here = linked to this vehicle. */
+  function parseCrewPage(doc, vehicleId) {
+    const max = Number((doc.documentElement.innerHTML.match(/personal_max\s*=\s*(\d+)/) || [])[1]) || 2;
+    const rows = [...doc.querySelectorAll('#personal_table tr[id^="personal_"]')].map((tr) => {
+      const link = tr.querySelector('td:nth-child(3) a[href^="/vehicles/"]');
+      return {
+        id: tr.id.replace('personal_', ''),
+        name: tr.cells[0]?.textContent.trim() || '',
+        education: tr.cells[1]?.textContent.trim() || '',
+        free: /Beschikbaar/i.test(tr.cells[2]?.textContent || '') && !link,
+        boundHere: !!link && link.getAttribute('href') === `/vehicles/${vehicleId}`,
+      };
+    });
+    return { max, rows, boundHere: rows.filter((r) => r.boundHere).length };
+  }
+
+  /** Vehicles that should get a crew: basic police/ambulance cars the game reports without any crew (pure). */
+  function carsWithoutCrew(vehicles, buildings) {
+    const ok = new Set(buildings.filter((b) => BASIC_CREW_BUILDINGS.has(b.building_type)).map((b) => b.id));
+    return vehicles.filter((v) => ok.has(v.building_id) && v.assigned_personnel_count == null && [1, 2, 6].includes(v.fms_real) && BASIC_CREW_CAPTION.test(v.caption || ''));
+  }
+
+  /**
+   * Binds free people of the car's own station to every basic car that has none (up to the car's crew size).
+   * Re-reads each car's page first, so a car that already has its crew is left alone. Returns { cars, people, short: [captions] }.
+   */
+  async function assignCrewToCars(onProgress = () => {}) {
+    const [buildings, vehicles] = await Promise.all([fetchJson('/api/buildings', { fresh: true }), fetchJson('/api/vehicles', { fresh: true })]);
+    const todo = carsWithoutCrew(vehicles, buildings).sort((a, b) => a.building_id - b.building_id || a.id - b.id);
+    const result = { cars: 0, people: 0, short: [] };
+    for (const [i, v] of todo.entries()) {
+      onProgress(i + 1, todo.length);
+      try {
+        const page = parseCrewPage(await fetchDoc(`/vehicles/${v.id}/zuweisung`), v.id);
+        let need = page.max - page.boundHere;
+        const free = page.rows.filter((r) => r.free);
+        let done = 0;
+        while (need > 0 && free.length) {
+          const p = free.shift();
+          if (await bindPerson(v.id, p.id).catch(() => false)) {
+            need -= 1;
+            done += 1;
+          }
+        }
+        if (done) {
+          result.cars += 1;
+          result.people += done;
+        }
+        if (need > 0) result.short.push(v.caption);
+      } catch (e) {
+        log('assign crew failed', v.id, e);
+        result.short.push(v.caption);
+      }
+    }
+    return result;
+  }
   /* ------------------------------------------------------------------ */
   /* Development plan: upgrades, purchases, new stations + personnel     */
   /* ------------------------------------------------------------------ */

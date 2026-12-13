@@ -445,6 +445,7 @@
       const planNode = await renderPlan(balance, expansionSteps(expansionStatus(fireStations, buildings), buildings, vehicles, balance, readWaiting()));
       const costNode = renderCostOverview();
       costNode.prepend(renameAllButton());
+      costNode.prepend(assignCrewButton());
       body.append(
         staffNote,
         card('advice', '🧭 Stappenplan: één budget, meeste opbrengst per credit eerst', planNode, (cc) => ({
@@ -482,6 +483,22 @@
         a.textContent = 'Bezig…';
         const n = await forceRenameExpansion().catch(() => -1);
         a.textContent = n < 0 ? 'Mislukt, probeer opnieuw' : `${n} hernoemd`;
+      });
+      return a;
+    }
+
+    /** One button: bind free station staff to every basic police/ambulance car that has no crew (such a car cannot be sent out). */
+    function assignCrewButton() {
+      const a = document.createElement('a');
+      a.href = '#';
+      a.className = 'btn btn-xs btn-success';
+      a.style.cssText = 'margin:0 6px 8px 0';
+      a.textContent = '👮 Personeel koppelen aan onbemande politie-/ambulanceauto\'s';
+      a.addEventListener('click', async (e) => {
+        e.preventDefault();
+        a.textContent = 'Bezig…';
+        const r = await assignCrewToCars((i, n) => (a.textContent = `Bezig… ${i}/${n}`)).catch(() => null);
+        a.textContent = !r ? 'Mislukt, probeer opnieuw' : `${r.people} medewerkers gekoppeld aan ${r.cars} auto's${r.short.length ? ` · nog te weinig vrij personeel voor ${r.short.length} (${r.short.slice(0, 3).join(', ')}${r.short.length > 3 ? '…' : ''}): werf meer` : ''}`;
       });
       return a;
     }
