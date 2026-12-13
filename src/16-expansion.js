@@ -219,7 +219,7 @@
         const what = key === 'police' ? 'DA Noodhulp' : 'Ambulance';
         // A car needs a crew of 2 on top of the crews of the cars already there (unknown count = no gate)
         const crewShort = Number.isFinite(b.personal_count) && b.personal_count < (count + 1) * 2;
-        if (count < slots) steps.push({ tier: 1, kind: 'car', crewShort, value: valueOf(key, 'car') * (crewShort ? 0.5 : 1), b, key, cost: EXPANSION_CAR_PRICE, icon, title: b.caption, action: `2e ${what} kopen`, why: `plek vrij (${count}/${slots})${crewShort ? ` · ⚠️ personeel ${b.personal_count}, nodig ${(count + 1) * 2}: eerst werven` : ''}`, url: `/buildings/${b.id}/vehicles/new` });
+        if (count < slots) steps.push({ tier: 1, kind: 'car', crewShort, value: valueOf(key, 'car') * (crewShort ? 0.5 : 1), b, key, cost: EXPANSION_CAR_PRICE, icon, title: b.caption, action: `${count + 1}e ${what} kopen`, why: `plek vrij (${count}/${slots})${crewShort ? ` · ⚠️ personeel ${b.personal_count}, nodig ${(count + 1) * 2}: eerst werven` : ''}`, url: `/buildings/${b.id}/vehicles/new` });
         else if (levelCost)
           steps.push({ tier: 2, kind: 'level', crewShort, value: valueOf(key, 'level') * (crewShort ? 0.5 : 1), b, key, cost: levelCost + EXPANSION_CAR_PRICE, icon, title: b.caption, action: `van level ${b.level || 0} naar level ${(b.level || 0) + 1} + ${what}`, why: `plekken vol (${count}/${slots}): ${formatCredits(levelCost)} level + ${formatCredits(EXPANSION_CAR_PRICE)} auto${crewShort ? ` · ⚠️ personeel ${b.personal_count}, nodig ${(count + 1) * 2}: eerst werven` : ''}`, url: `/buildings/${b.id}/expand` });
       });
