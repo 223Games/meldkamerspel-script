@@ -223,11 +223,13 @@
         else if (levelCost)
           steps.push({ tier: 2, kind: 'level', crewShort, value: valueOf(key, 'level') * (crewShort ? 0.5 : 1), b, key, cost: levelCost + EXPANSION_CAR_PRICE, icon, title: b.caption, action: `van level ${b.level || 0} naar level ${(b.level || 0) + 1} + ${what}`, why: `plekken vol (${count}/${slots}): ${formatCredits(levelCost)} level + ${formatCredits(EXPANSION_CAR_PRICE)} auto${crewShort ? ` · ⚠️ personeel ${b.personal_count}, nodig ${(count + 1) * 2}: eerst werven` : ''}`, url: `/buildings/${b.id}/expand` });
       });
+    // Beyond the target the plan keeps going up to `stretch` (police 10, ambulance 14) at half value: still on offer in the build menu
     status
-      .filter((s) => s.missing > 0)
+      .filter((s) => s.missing > 0 || s.stretch > 0)
       .forEach((s) =>
-        s.spots.slice(0, s.missing).forEach((sp) => {
-          steps.push({ tier: s.key === 'me' ? 4 : 3, kind: 'build', value: valueOf(s.key, 'build'), key: s.key, cost: s.price + EXPANSION_CAR_PRICE, icon: s.key === 'ambulance' ? '🚑' : '🚔', title: expansionBuildingName(s.key, sp), action: `bouwen (${formatCredits(s.price)}) + eerste auto`, why: `${sp.addr.replace(/\s*\(.*\)/, '')} · ${sp.calls || ''}`, typeId: s.typeId, spot: sp });
+        s.spots.slice(0, s.missing + s.stretch).forEach((sp, idx) => {
+          const extra = idx >= s.missing;
+          steps.push({ tier: s.key === 'me' ? 4 : 3, kind: 'build', value: valueOf(s.key, 'build') * (extra ? 0.5 : 1), key: s.key, cost: s.price + EXPANSION_CAR_PRICE, icon: s.key === 'ambulance' ? '🚑' : '🚔', title: expansionBuildingName(s.key, sp), action: `bouwen (${formatCredits(s.price)}) + eerste auto`, why: `${extra ? '➕ extra bureau/post boven je doel: meer dekking, nog niet nodig · ' : ''}${sp.addr.replace(/\s*\(.*\)/, '')} · ${sp.calls || ''}`, typeId: s.typeId, spot: sp });
         }),
       );
     // No own hospital: every patient drives to a team hospital 35-50 km away, so ambulances stay busy for over an hour
