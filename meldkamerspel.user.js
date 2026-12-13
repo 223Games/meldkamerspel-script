@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.79.1
+// @version      7.79.2
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -4228,6 +4228,9 @@
   /* Development plan: upgrades, purchases, new stations + personnel     */
   /* ------------------------------------------------------------------ */
   // Price of one level step (measured on the expand pages, Nov 2026)
+  /** Names of missing vehicles that belong to police or ambulance (shown in their own cards, not in the fire plan). */
+  const NON_FIRE_MISSING = /politie|\bME\b|mobiele eenheid|hondengeleider|arrestant|waterwerper|drone team|bereden|geneeskund|ambulance|MICU|rapid|intensive|verkeersongeval|bomverkenner|motoragent|biketeam|noodhulp/i;
+  const SHOP_STOP_WORDS = new Set(['van', 'dienst', 'officier', 'voertuig', 'eenheid', 'team']);
   const maxLevel = (building) => (building.small_building ? 5 : 23);
   // How valuable a vehicle kind is: share of your fire missions that need it (SW serves as water tanker)
   const PLAN_WEIGHT = { ...NEED_WEIGHT, SW: NEED_WEIGHT.WT };
@@ -4565,11 +4568,12 @@
     });
     // Everything else you keep missing (not solved by an extension): match it to the vehicle shop
     const otherMisses = Object.entries(notOwned)
-      .filter(([name]) => !PLAN_EXTENSIONS.some((ext) => ext.match.test(name)))
+      // Fire plan only: police and ambulance vehicles have their own cards (a loose word match once turned the police OvD-P into the fire DA-OVD)
+      .filter(([name]) => !PLAN_EXTENSIONS.some((ext) => ext.match.test(name)) && !NON_FIRE_MISSING.test(name))
       .sort((a, b) => b[1] - a[1])
       .slice(0, 6)
       .map(([name, missions]) => {
-        const words = name.toLowerCase().split(/[^a-z0-9-]+/).filter((w) => w.length >= 3);
+        const words = name.toLowerCase().split(/[^a-z0-9-]+/).filter((w) => w.length >= 3 && !SHOP_STOP_WORDS.has(w));
         const shop = Object.values(data.typeInfo || {}).find((t) => words.some((w) => t.name?.toLowerCase().includes(w)));
         const how = shop
           ? ` → ${escapeHtml(shop.name)}${shop.education ? `, opleiding <i>${escapeHtml(shop.education)}</i>` : ''}${
