@@ -379,7 +379,7 @@
 
   function mergePlans(fire, exp) {
     // A step that waits for a building in progress goes to the back; one whose education cannot be checked ranks lower
-    const rank = (x) => (x.value / x.cost) * (x.waiting ? 0.05 : 1) * (x.eduUnverified ? 0.5 : 1);
+    const rank = (x) => (x.edu ? (x.waiting ? 0 : 1e9) : (x.value / x.cost) * (x.waiting ? 0.05 : 1) * (x.eduUnverified ? 0.5 : 1));
     const expSorted = [...exp].sort((a, b) => rank(b) - rank(a));
     const out = [];
     let i = 0;
@@ -521,7 +521,7 @@
           row.style.cssText = `display:flex;justify-content:space-between;gap:6px;margin-bottom:6px;${canNow ? '' : 'opacity:.75'}`;
           row.dataset.mksStep = canNow ? 'now' : 'later'; // counted in the collapsed section header
           row.dataset.mksCat = planStepCategory(step); // filter per unit in the advice tab
-          row.innerHTML = `<span>${i + 1}. ${title}<br><small class="text-muted">${formatCredits(step.cost)} · totaal ${formatCredits(cumulative)}${
+          row.innerHTML = `<span>${i + 1}. ${title}<br><small class="text-muted">${step.cost ? formatCredits(step.cost) : 'gratis'} · totaal ${formatCredits(cumulative)}${
             canNow ? ' · <span class="text-success"><b>kan nu</b></span>' : ''
           }</small><br><small>${detail}</small></span>`;
           const right = document.createElement('span');

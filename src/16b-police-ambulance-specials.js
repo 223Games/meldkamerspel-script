@@ -60,6 +60,37 @@
   const AMBULANCE_SHOP_TYPES = [BUILDING.AMBULANCE_STATION, BUILDING.AMBULANCE_POST];
 
   /**
+   * Personnel pages of police / ambulance buildings (buildingId -> people with education, status, bound vehicle). The game
+   * lists "Opleiding" per person and "In opleiding: X" as status, so trained staff CAN be checked. null = not loaded (yet).
+   */
+  let policeEducation = null;
+  let policeEducationLoadedAt = 0;
+  async function loadPoliceEducation(buildings, vehicles) {
+    if (policeEducation && Date.now() - policeEducationLoadedAt < 5 * 60e3) return policeEducation;
+    const hosts = buildings.filter((b) => [...POLICE_SHOP_TYPES, ...AMBULANCE_SHOP_TYPES, BUILDING.POLICE_HQ].includes(b.building_type));
+    const loaded = {};
+    await Promise.all(hosts.map(async (b) => { loaded[b.id] = await loadStationPersonnel(b, vehicles).catch(() => null); }));
+    if (Object.values(loaded).some(Boolean)) {
+      policeEducation = Object.fromEntries(Object.entries(loaded).filter(([, v]) => v));
+      policeEducationLoadedAt = Date.now();
+    }
+    return policeEducation;
+  }
+
+  /** Trained staff of one building for an education: {trained, free (not bound to a vehicle), training}; null when unknown. Pure. */
+  function educationAt(building, education, people = policeEducation?.[building.id]) {
+    if (!people) return null;
+    const key = String(education).toLowerCase();
+    const trained = people.filter((p) => String(p.education || '').toLowerCase().includes(key));
+    return {
+      trained: trained.length,
+      free: trained.filter((p) => p.boundVehicleId == null).length,
+      training: people.filter((p) => /in opleiding/i.test(p.status || '') && String(p.status).toLowerCase().includes(key)).length,
+    };
+  }
+  const educationState = (e) => (!e ? 'unknown' : e.free > 0 ? 'ok' : e.training > 0 ? 'training' : 'none');
+
+  /**
    * Next special purchases for police and ambulance (pure). Per item: do you have enough posts, which building takes it
    * (one that already has the extension, else one with a free slot), what the extension adds, and what education is needed.
    * Items you already own (caption match) and items whose post requirement is not met are left out / reported as blocked.
@@ -77,6 +108,23 @@
     const hasExt = (b, typeId) => (b.extensions || []).some((e) => e.type_id === typeId) || plannedExt.has(`${b.id}:${typeId}`);
     // An extension that is bought but still being built: ready at `available_at`
     const pendingOf = (b, typeId) => (b.extensions || []).find((e) => e.type_id === typeId && e.available === false) || null;
+    const eduDone = new Set();
+    const academyBuilding = (cat) => buildings.find((b) => b.building_type === (cat === 'fire' ? BUILDING.FIRE_ACADEMY : cat === 'police' ? BUILDING.POLICE_ACADEMY : BUILDING.MEDICAL_FACULTY));
+    // First step for everything that needs trained staff: nobody trained and nobody in training yet -> train people
+    const educationStep = (host, item) => {
+      const key = `${host.id}:${item.education}`;
+      if (eduDone.has(key)) return;
+      eduDone.add(key);
+      const academy = academyBuilding(academyOf(item));
+      steps.push({
+        tier: 0, kind: 'special', edu: true, waiting: !academy, value: 40 + 6 * Math.log10(item.demand), cost: 0, key: item.cat, icon: '🎓', title: host.caption, b: host,
+        action: `${item.education}: personeel opleiden`,
+        why: academy
+          ? `Nu niemand opgeleid: start de les op ${academy.caption} voor medewerkers van ${host.caption}. Zonder opgeleide bemanning kan ${item.label} niet uitrukken · ${item.demand}× gevraagd in meldingtypes`
+          : `Eerst de ${academyOf(item) === 'police' ? 'Politieacademie' : 'medische faculteit'} bouwen, daarna personeel opleiden`,
+        url: academy ? `/buildings/${academy.id}` : `/buildings/${host.id}`, typeId: null,
+      });
+    };
     const slotsFree = (b) => Math.max(0, (b.level || 0) + 1 + (extra[b.id] || 0) - vehicles.filter((v) => v.building_id === b.id).length - (used[b.id] || 0));
     POLICE_AMBULANCE_SPECIALS.forEach((item) => {
       const posts = item.hq ? groups.hq : groups[item.cat];
@@ -91,6 +139,10 @@
       if (ownedCount >= (item.minOwned || 1)) { // already owned
         row.status = 'owned';
         row.ext = item.ext ? 'ready' : null;
+        const ownedAt = item.education ? vehicles.find((v) => item.re.test(v.caption || '') && posts.some((b) => b.id === v.building_id)) : null;
+        const host = ownedAt && posts.find((b) => b.id === ownedAt.building_id);
+        row.edu = host ? educationState(educationAt(host, item.education)) : null;
+        if (host && row.edu === 'none') educationStep(host, item); // vehicle stands idle: nobody can drive it
         return;
       }
       if (item.posts && groups[item.cat].length < item.posts) {
@@ -130,18 +182,33 @@
       const crewNow = vehicles.filter((v) => v.building_id === best.id).reduce((n, v) => n + (v.max_personnel_override || 2), 0);
       const crewNeed = crewNow + (item.crew || 2);
       const crewShort = Number.isFinite(best.personal_count) && best.personal_count < crewNeed;
+      const eduInfo = item.education ? educationAt(best, item.education) : null;
+      const eduState = item.education ? educationState(eduInfo) : null;
+      row.edu = eduState;
+      row.eduInfo = eduInfo;
+      if (eduState === 'none') educationStep(best, item);
       // Education cannot be checked, and a pending extension blocks the purchase for days: both rank the step lower
-      const value = (4 + 6 * Math.log10(item.demand)) * (item.education ? (academyOf(item) === 'fire' ? 0.7 : 0.4) : 0.9) * (crewShort ? 0.5 : 1) * (pending ? 0.3 : 1);
+      const value = (4 + 6 * Math.log10(item.demand)) * (!item.education ? 0.9 : eduState === 'ok' ? 1 : eduState === 'training' ? 0.6 : eduState === 'none' ? 0.3 : academyOf(item) === 'fire' ? 0.7 : 0.4) * (crewShort ? 0.5 : 1) * (pending ? 0.3 : 1);
       const parts = [
         pending ? `⏳ uitbreiding ${item.ext.name} wordt nog gebouwd (nog ±${waitDays} dag${waitDays === 1 ? '' : 'en'}): daarna pas kopen` : null,
         extNeeded ? `🧩 eerst uitbreiding ${extNeeded.name} (${formatCredits(extNeeded.price)})` : null,
         needsLevel ? `plekken vol: level omhoog (${formatCredits(levelCost)})` : null,
         crewShort ? `⚠️ personeel ${best.personal_count}, nodig ${crewNeed}: eerst werven` : null,
-        item.education ? (academyOf(item) === 'fire' ? `🎓 opleiding ${item.education}: volg je op je brandweeracademie` : `🎓 zorg dat iemand opgeleid is als ${item.education}${academyOf(item) === 'police' ? ' (Politieacademie)' : ' (medische faculteit)'}`) : null,
+        item.education
+          ? eduState === 'ok'
+            ? `🎓 ${eduInfo.free} opgeleid voor ${item.education} beschikbaar`
+            : eduState === 'training'
+              ? `🎓 ${eduInfo.training} in opleiding voor ${item.education}: nog even wachten`
+              : eduState === 'none'
+                ? `🎓 niemand opgeleid voor ${item.education}: eerst opleiden (stap bovenaan)`
+                : academyOf(item) === 'fire'
+                  ? `🎓 opleiding ${item.education}: volg je op je brandweeracademie`
+                  : `🎓 zorg dat iemand opgeleid is als ${item.education}${academyOf(item) === 'police' ? ' (Politieacademie)' : ' (medische faculteit)'}`
+          : null,
         `${item.demand}× gevraagd in meldingtypes`,
       ].filter(Boolean);
       steps.push({
-        tier: 5, kind: 'special', eduUnverified: !!item.education && academyOf(item) !== 'fire', waiting: !!pending, crewShort, value, cost, key: item.cat, icon: item.cat === 'police' ? '🚔' : '🚑', title: best.caption, b: best,
+        tier: 5, kind: 'special', eduUnverified: eduState === 'unknown' && academyOf(item) !== 'fire', waiting: !!pending || eduState === 'none', crewShort, value, cost, key: item.cat, icon: item.cat === 'police' ? '🚔' : '🚑', title: best.caption, b: best,
         action: `${item.label} kopen`, why: parts.join(' · '), url: `/buildings/${best.id}`, typeId: null,
       });
     });
@@ -185,8 +252,9 @@
     wrap.innerHTML = rows.length
       ? rows
           .map((r) => {
+            const state = { ok: '✅ opgeleid', training: '⏳ in opleiding', none: '⚠️ niemand opgeleid' }[r.edu] || '';
             const edu = r.item.education
-              ? `🎓 ${escapeHtml(r.item.education)} <span class="text-muted">(${academyName[r.academy]}${hasAcademy(r.academy) ? '' : ': nog geen'})</span>`
+              ? `🎓 ${escapeHtml(r.item.education)} <span class="text-muted">(${academyName[r.academy]}${hasAcademy(r.academy) ? '' : ': nog geen'})</span>${state ? ` <b>${state}</b>` : ''}`
               : '';
             const bits = [r.status === 'owned' ? 'in bezit' : r.status === 'todo' ? `kopen ${formatCredits(r.cost || r.item.price)}` : escapeHtml(r.reason), extText(r), edu, `${r.item.demand}× gevraagd`].filter(Boolean);
             return `<div style="margin-bottom:5px"><b>${icon[r.status]} ${escapeHtml(r.item.label)}</b><br><small class="text-muted">${bits.join(' · ')}</small></div>`;

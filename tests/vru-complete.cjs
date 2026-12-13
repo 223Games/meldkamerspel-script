@@ -2,7 +2,7 @@
 const { JSDOM } = require('jsdom');
 const path = require('path');
 const code = require('fs').readFileSync(path.join(__dirname, '..', 'meldkamerspel.user.js'), 'utf8');
-const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, vehicleCategories, pickPrisonerLinks, isEscalated, missionValue, planFireRenames, learnSuffixes, missionPriority, sceneCounts, applyUrgency, initActivityBar, trackedInterval, activityNote, activityTasks, isUnstaffedPoliceMission, planAbandon, hopelessMissionIds, specialistHome, specialistReadiness, expansionSteps, stationExtensionNeeded, extensionForVehicle, policeAmbulanceSpecials, academySteps, NON_FIRE_MISSING, parseNextLevelPrice, escalationAckButtons, renderUnitSpecialists, renderCostOverview };\n})();');
+const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, vehicleCategories, pickPrisonerLinks, isEscalated, missionValue, planFireRenames, learnSuffixes, missionPriority, sceneCounts, applyUrgency, initActivityBar, trackedInterval, activityNote, activityTasks, isUnstaffedPoliceMission, planAbandon, hopelessMissionIds, specialistHome, specialistReadiness, expansionSteps, stationExtensionNeeded, extensionForVehicle, policeAmbulanceSpecials, academySteps, educationAt, educationState, setPoliceEducation: (v) => { policeEducation = v; }, NON_FIRE_MISSING, parseNextLevelPrice, escalationAckButtons, renderUnitSpecialists, renderCostOverview };\n})();');
 if (body === code) throw new Error('footer not found');
 const w = new JSDOM('<div id="mission_list"></div>', { url: 'https://www.meldkamerspel.com/', runScripts: 'outside-only' }).window;
 Object.assign(w, { GM_getValue: (k, d) => d, GM_setValue: () => {}, GM_registerMenuCommand: () => {}, GM_xmlhttpRequest: () => {}, unsafeWindow: w });
@@ -240,6 +240,26 @@ const checks = {
   crewlessNotFree: crewPlan.length === 1 && crewPlan[0].target.id === '9' && crewPlan[0].vehicles[0].id === 2,
   levelPriceParse: w.__mks.parseNextLevelPrice('<p>Kosten: 100.000 Credits - 20 Coins. Uitbouwen naar level: 4 <input></p><p>Kosten: 200.000 Credits - 40 Coins.') === 100000 && w.__mks.parseNextLevelPrice('x') === null,
   nonFireMissing: ['Officier van Dienst - Politie', 'Officier van Dienst - Geneeskunde', 'Hondengeleider', 'Mobiele Eenheid'].every((n) => w.__mks.NON_FIRE_MISSING.test(n)) && !['Officier van Dienst - Brandweer', 'Tankautospuit', 'Hoofd Officier van Dienst - Brandweer'].some((n) => w.__mks.NON_FIRE_MISSING.test(n)),
+  educationCheck: (() => {
+    const hq = { id: 5, caption: 'POL ME X', building_type: 11, level: 0, personal_count: 6, extensions: [{ type_id: 0, available: true }] };
+    const acad = { id: 8, caption: 'Politie Academie', building_type: 8 };
+    const veh = [{ id: 1, caption: 'POL ME-01 OVD-P', vehicle_type: 35, building_id: 5, max_personnel_override: 1 }];
+    const find = (res) => res.steps.find((x) => x.action === 'OvD-P (2e) kopen');
+    const run = (people, bs = [hq, acad]) => { w.__mks.setPoliceEducation({ 5: people }); return w.__mks.policeAmbulanceSpecials(bs, veh); };
+    const none = run([{ education: '', status: 'Beschikbaar', boundVehicleId: null }]);
+    const training = run([{ education: '', status: 'In opleiding: Officier van Dienst - Politie', boundVehicleId: null }]);
+    const ok = run([{ education: 'Officier van Dienst - Politie', status: 'Beschikbaar', boundVehicleId: null }]);
+    const bound = run([{ education: 'Officier van Dienst - Politie', status: 'Beschikbaar', boundVehicleId: 1 }]);
+    const noAcademy = run([{ education: '', status: 'Beschikbaar', boundVehicleId: null }], [hq]);
+    const ovdEdu = (res) => res.steps.filter((x) => x.edu && /Officier van Dienst/.test(x.action));
+    const eduStep = ovdEdu(none)[0];
+    const res = !!eduStep && eduStep.tier === 0 && eduStep.cost === 0 && /Politie Academie/.test(eduStep.why) && eduStep.url === '/buildings/8' && find(none).waiting === true &&
+      !ovdEdu(training).length && find(training).waiting === false && find(training).value < find(ok).value &&
+      !ovdEdu(ok).length && find(ok).eduUnverified === false && /1 opgeleid/.test(find(ok).why) &&
+      ovdEdu(bound).length === 1 && ovdEdu(noAcademy)[0].waiting === true;
+    w.__mks.setPoliceEducation(null);
+    return res;
+  })(),
   ackEscalations: (() => {
     const d = w.document.createElement('div');
     d.innerHTML = '<div class="radio_message">7 TS <a class="radio_message_close">Begrepen</a> Het incident "X" heeft zich uitgebreid.</div><div class="radio_message">5 AMB <a class="radio_message_close">Begrepen</a> Kies een ziekenhuis</div>';

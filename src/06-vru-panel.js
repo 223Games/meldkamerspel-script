@@ -257,6 +257,7 @@
         // Level price is read from the game: it can rise with the number of buildings you own. Any building from level 2 shows the flat price
         const probe = buildings.find((b) => (b.level || 0) >= 2 && b.building_type !== BUILDING.DISPATCH);
         if (probe) liveLevelPrice = parseNextLevelPrice(await fetch(`/buildings/${probe.id}/expand`, { credentials: 'include' }).then((r) => r.text()).catch(() => '')) || liveLevelPrice;
+        await loadPoliceEducation(buildings, vehicles).catch(() => null); // who is trained / in training at police and ambulance buildings
         const fireStations = buildings.filter((b) => b.building_type === BUILDING.FIRE).sort((a, b) => a.caption.trim().localeCompare(b.caption.trim()));
         ctx = { buildings, vehicles, tasks, fireStations, balance: credits.credits_user_current };
         panel.querySelector('.mks-balance').textContent = `Saldo ${formatCredits(ctx.balance)}`;

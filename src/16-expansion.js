@@ -252,6 +252,7 @@
   }
 
   const TIER_TITLES = {
+    0: ['0️⃣ EERST: PERSONEEL OPLEIDEN', 'voertuigen met een opleiding hebben anders niemand die ze kan rijden'],
     1: ['1️⃣ GOEDKOOPST: ENKEL EEN AUTO KOPEN', 'plek is al vrij, 5.000 per extra eenheid'],
     2: ['2️⃣ GEBOUW UITBOUWEN + AUTO', 'eerst level omhoog (10.000+), dan de auto erbij'],
     3: ['3️⃣ NIEUWE BUREAUS EN STANDPLAATSEN', 'meer dekking in de regio'],
