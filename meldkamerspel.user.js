@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.81.1
+// @version      7.81.2
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -1129,9 +1129,14 @@
     // Most specific first: the NB requirement picks a TST-NB, which then also covers a TS
     const order = Object.entries(needed).sort(([a], [b]) => (a === 'brush_trucks' ? -1 : b === 'brush_trucks' ? 1 : 0));
 
+    // NH-O (type 59) joins normal Noodhulp calls like any DA Noodhulp (nearest first); when the mission explicitly asks for NH-O it goes first
+    const wantsNho = /\bNH-O\b/i.test(doc.querySelector('#missing_text')?.textContent || '');
+    const isNho = (row) => row.querySelector('.vehicle_checkbox')?.getAttribute('vehicle_type_id') === '59';
+
     for (const [key, count] of order) {
       let remaining = count - (credit[key] || 0);
-      for (const row of rows) {
+      const keyRows = key === 'police_cars' && wantsNho ? [...rows.filter(isNho), ...rows.filter((r) => !isNho(r))] : rows;
+      for (const row of keyRows) {
         if (remaining <= 0) break;
         const checkbox = row.querySelector('.vehicle_checkbox');
         if (!checkbox || checkbox.checked) continue;
