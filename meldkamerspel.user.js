@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.82.0
+// @version      7.83.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -80,6 +80,7 @@
     { key: 'autoSmartDispatch', label: 'Autopiloot: vastgelopen meldingen automatisch oplossen (voertuigen terughalen + alarmeren)', def: true },
     { key: 'skipUnstaffedPolice', label: 'Autopiloot: pure politie-/ambulancemeldingen overslaan zolang je niet genoeg vrije eenheden hebt om ze te vullen', def: true },
     { key: 'autoAbandonImpossible', label: 'Autopiloot: voertuigen terugsturen naar post bij een melding die je nooit kunt voltooien (te groot geworden)', def: true },
+    { key: 'autoSanta', label: 'Kerstverzamelaar: verstopte kerstmannen in meldingen zelf zoeken en verzamelen', def: true },
     { key: 'autoAckRadio', label: 'Radiobericht "incident heeft zich uitgebreid" (status 7) zelf op Begrepen zetten', def: true },
     { key: 'autoReleasePrisoners', label: 'Arrestant vrijlaten als je geen cel hebt (zodat de politie weer vrij is)', def: true },
     { key: 'activityBar', label: 'Statusbalk onderin: wat het script nu doet en wanneer de volgende ronde komt', def: true },
@@ -3580,6 +3581,7 @@
         skipUnstaffedPolice: ['Politie/ambu overslaan bij tekort', 'Pure politie- of ambulancemeldingen wachten tot je genoeg eenheden hebt'],
         autoAbandonImpossible: ['Onmogelijke meldingen loslaten', 'Voertuigen terug naar post als je een melding nooit kunt voltooien'],
         completeOnly: ['Alleen als alles vrij is', 'Anders de melding overslaan'],
+        autoSanta: ['Kerstmannen verzamelen', 'Zoekt verstopte kerstmannen in je meldingen (medaille Kerstverzamelaar)'],
         autoAckRadio: ['Uitgebreide incidenten bevestigen', 'Radiobericht "Begrepen" zelf indrukken als een brand of incident groter wordt'],
         autoReleasePrisoners: ['Arrestant vrijlaten zonder cel', 'Zodat de politie weer vrij is'],
         autoFireNames: ['Specials automatisch een VRU-naam geven', 'Bijvoorbeeld DA-VL'],
@@ -3688,7 +3690,7 @@
     const switches = document.createElement('div');
     switches.className = 'mks-switches';
     switches.style.marginTop = '8px';
-    ['autoAlarm', 'autoSmartDispatch', 'skipUnstaffedPolice', 'autoAbandonImpossible', 'autoAckRadio', 'autoHire', 'autoClaimTasks'].forEach((k) => switches.append(switchRow(k)));
+    ['autoAlarm', 'autoSmartDispatch', 'skipUnstaffedPolice', 'autoAbandonImpossible', 'autoAckRadio', 'autoSanta', 'autoHire', 'autoClaimTasks'].forEach((k) => switches.append(switchRow(k)));
     head.append(status);
     wrap.append(head, rows, switches);
 
@@ -7960,6 +7962,7 @@ ${rows
     trackedInterval('Politie/ambulance-taken', runExpansionOps, 5 * 60e3, 5000);
     trackedInterval('Ziekenhuis/cel', answerHospitalRequests, 20e3, 8000);
     trackedInterval('Radio', acknowledgeEscalations, 15e3, 6000);
+    trackedInterval('Kerstmannen', autoScanSantas, 2 * 60e3, 20000);
     trackedInterval('Brandweer-namen', runFireNaming, 5 * 60e3, 12000);
   }
   /* ------------------------------------------------------------------ */
@@ -8229,6 +8232,43 @@ ${rows
       setTimeout(() => runSmartDispatch().catch(() => {}), 3000);
     }
     return buttons.length;
+  }
+  /* ------------------------------------------------------------------ */
+  /* Kerstverzamelaar: hidden santas in mission windows                  */
+  /* ------------------------------------------------------------------ */
+
+  // A mission window can hold <a id="easter-egg-link" href="/missions/<id>/claim_found_object_sync"><img santa_item_1.png></a>;
+  // the game claims it with a plain GET and shows a blue box at the bottom right (seen live Dec 2026)
+  const santaScanned = new Set();
+
+  /** Claim links of hidden santas / eggs in a mission document (pure). */
+  function santaClaimLinks(doc) {
+    return [...doc.querySelectorAll('#easter-egg-link, a[href$="/claim_found_object_sync"]')].map((a) => a.getAttribute('href')).filter(Boolean);
+  }
+
+  /** Looks through the open missions (each one once) for hidden santas and claims them. Returns the number claimed. */
+  async function scanSantas({ claim = true, max = 30 } = {}) {
+    const ids = [...document.querySelectorAll('.missionSideBarEntry[mission_id]')].map((e) => e.getAttribute('mission_id')).filter((id) => !santaScanned.has(id));
+    let found = 0;
+    for (const id of ids.slice(0, max)) {
+      santaScanned.add(id);
+      try {
+        const links = santaClaimLinks(await fetchDoc(`/missions/${id}`));
+        for (const href of links) {
+          found += 1;
+          if (claim) await fetch(href, { credentials: 'include', headers: { 'X-Requested-With': 'XMLHttpRequest' } }).catch(() => {});
+        }
+      } catch (e) {
+        santaScanned.delete(id); // try again next round
+      }
+    }
+    if (found) activityNote('Kerstmannen', `${found} kerstman${found > 1 ? 'nen' : ''} ${claim ? 'verzameld' : 'gevonden'} in ${ids.slice(0, max).length} meldingen (${formatClock(Date.now())})`);
+    return found;
+  }
+
+  async function autoScanSantas() {
+    if (!setting('autoSanta')) return 0;
+    return scanSantas({ claim: true });
   }
 
   /* ------------------------------------------------------------------ */
