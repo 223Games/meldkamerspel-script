@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.84.0
+// @version      7.84.1
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -7807,7 +7807,7 @@ ${rows
           .map((r) => {
             const state = { ok: '✅ opgeleid', training: '⏳ in opleiding', none: '⚠️ niemand opgeleid' }[r.edu] || '';
             const edu = r.item.education
-              ? `🎓 ${escapeHtml(r.item.education)} <span class="text-muted">(${academyName[r.academy]}${hasAcademy(r.academy) ? '' : ': nog geen'})</span>${state ? ` <b>${state}</b>` : ''}`
+              ? `🎓 ${escapeHtml(r.item.education)} <span class="text-muted">(${r.academy ? `${academyName[r.academy]}${hasAcademy(r.academy) ? '' : ': nog geen'}` : 'brandweercursus: de UMC Academie moet hem aanbieden, nog niet in de lijst gezien'})</span>${state ? ` <b>${state}</b>` : ''}`
               : '';
             const bits = [r.status === 'owned' ? 'in bezit' : r.status === 'todo' ? `kopen ${formatCredits(r.cost || r.item.price)}` : escapeHtml(r.reason), extText(r), edu, `${r.item.demand}× gevraagd`].filter(Boolean);
             return `<div style="margin-bottom:5px"><b>${icon[r.status]} ${escapeHtml(r.item.label)}</b><br><small class="text-muted">${bits.join(' · ')}</small></div>`;
