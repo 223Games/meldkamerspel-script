@@ -42,7 +42,12 @@
    * list cannot be seen before you own one).
    */
   const FIRE_ACADEMY_EDUCATION = /Berger Training|Noodhulpteam|Geneeskundige bijstand/i;
-  const academyOf = (item) => (!item.education ? null : FIRE_ACADEMY_EDUCATION.test(item.education) ? null : item.cat);
+  const academyOf = (item) =>
+    !item.education
+      ? null
+      : FIRE_ACADEMY_EDUCATION.test(item.education)
+        ? item.cat === 'ambulance' && (academyStates?.ambulance?.catalog || []).some((c) => c.toLowerCase() === item.education.toLowerCase()) ? 'ambulance' : null
+        : item.cat;
   // These courses are only offered at the fire academy, which only lists fire stations (verified live): police/ambulance staff cannot take them there, so where they are trained is unknown
 
   /** Real-world places of the two academies (politieacademie.nl: concern location Apeldoorn; UMC Utrecht as the region's medical faculty). */
@@ -122,7 +127,7 @@
         tier: 0, kind: 'special', edu: true, waiting: !academy, value: 40 + 6 * Math.log10(item.demand), cost: 0, key: item.cat, icon: '🎓', title: host.caption, b: host,
         action: `${item.education}: personeel opleiden`,
         why: academy
-          ? `Nu niemand opgeleid: start de les op ${academy.caption} voor medewerkers van ${host.caption}. Zonder opgeleide bemanning kan ${item.label} niet uitrukken · ${item.demand}× gevraagd in meldingtypes`
+          ? `Nu niemand opgeleid: start de les op ${academy.caption} voor medewerkers van ${host.caption}. Zonder opgeleide bemanning kan ${item.label} niet uitrukken${(() => { const l = academyLine(academyOf(item), academyStates?.[academyOf(item)]); return l ? ` · ${l}` : ''; })()} · ${item.demand}× gevraagd in meldingtypes`
           : `Eerst de ${academyOf(item) === 'police' ? 'Politieacademie' : 'medische faculteit'} bouwen, daarna personeel opleiden`,
         url: academy ? `/buildings/${academy.id}` : `/buildings/${host.id}`, typeId: null,
       });
@@ -252,7 +257,8 @@
     const hasAcademy = (a) => (a === 'fire' ? buildings.some((b) => b.building_type === BUILDING.FIRE_ACADEMY) : a === 'police' ? buildings.some((b) => b.building_type === BUILDING.POLICE_ACADEMY) : buildings.some((b) => b.building_type === BUILDING.MEDICAL_FACULTY));
     const icon = { owned: '✅', todo: '🛒', blocked: '🔒', nopost: '🔒' };
     const extText = (r) => (r.ext === 'ready' ? 'uitbreiding klaar' : r.ext === 'pending' ? `⏳ uitbreiding wordt nog gebouwd (±${r.waitDays} d)` : r.ext === 'missing' ? `🧩 uitbreiding ${escapeHtml(r.item.ext.name)} ${formatCredits(r.item.ext.price)}` : '');
-    wrap.innerHTML = rows.length
+    const academyNote = academyLine(cat, academyStates?.[cat]);
+    wrap.innerHTML = (academyNote ? `<div style="margin-bottom:6px"><small>${escapeHtml(academyNote)}</small></div>` : '') + (rows.length
       ? rows
           .map((r) => {
             const state = { ok: '✅ opgeleid', training: '⏳ in opleiding', none: '⚠️ niemand opgeleid' }[r.edu] || '';
@@ -263,6 +269,6 @@
             return `<div style="margin-bottom:5px"><b>${icon[r.status]} ${escapeHtml(r.item.label)}</b><br><small class="text-muted">${bits.join(' · ')}</small></div>`;
           })
           .join('')
-      : '<small class="text-muted">Nog geen gebouw waar dit bij hoort.</small>';
+      : '<small class="text-muted">Nog geen gebouw waar dit bij hoort.</small>');
     return wrap;
   }
