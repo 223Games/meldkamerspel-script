@@ -32,9 +32,21 @@
    * Binds free people of the car's own station to every basic car that has none (up to the car's crew size).
    * Re-reads each car's page first, so a car that already has its crew is left alone. Returns { cars, people, short: [captions] }.
    */
-  async function assignCrewToCars(onProgress = () => {}) {
+  const crewShortUntil = new Map(); // car id -> timestamp before which a car without free people is not re-read
+
+  /** Autopilot: crews cars that stand without personnel; cars that found nobody are retried after 10 minutes. */
+  async function autoAssignCrew() {
+    if (!setting('autoCrew') || document.hidden) return 0;
+    const res = await assignCrewToCars(() => {}, true);
+    if (res.cars) activityNote('Bemanning', `${res.people} mensen gekoppeld aan ${res.cars} voertuigen${res.short.length ? ` · geen personeel voor ${res.short.length}` : ''}`);
+    return res.cars;
+  }
+
+  async function assignCrewToCars(onProgress = () => {}, respectCooldown = false) {
     const [buildings, vehicles] = await Promise.all([fetchJson('/api/buildings', { fresh: true }), fetchJson('/api/vehicles', { fresh: true })]);
-    const todo = carsWithoutCrew(vehicles, buildings).sort((a, b) => a.building_id - b.building_id || a.id - b.id);
+    const todo = carsWithoutCrew(vehicles, buildings)
+      .filter((v) => !respectCooldown || (crewShortUntil.get(v.id) || 0) < Date.now())
+      .sort((a, b) => a.building_id - b.building_id || a.id - b.id);
     const result = { cars: 0, people: 0, short: [] };
     for (const [i, v] of todo.entries()) {
       onProgress(i + 1, todo.length);
@@ -54,7 +66,10 @@
           result.cars += 1;
           result.people += done;
         }
-        if (need > 0) result.short.push(v.caption);
+        if (need > 0) {
+          result.short.push(v.caption);
+          crewShortUntil.set(v.id, Date.now() + 10 * 60e3);
+        }
       } catch (e) {
         log('assign crew failed', v.id, e);
         result.short.push(v.caption);

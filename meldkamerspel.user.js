@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.85.0
+// @version      7.87.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -80,6 +80,7 @@
     { key: 'autoSmartDispatch', label: 'Autopiloot: vastgelopen meldingen automatisch oplossen (voertuigen terughalen + alarmeren)', def: true },
     { key: 'skipUnstaffedPolice', label: 'Autopiloot: pure politie-/ambulancemeldingen overslaan zolang je niet genoeg vrije eenheden hebt om ze te vullen', def: true },
     { key: 'autoAbandonImpossible', label: 'Autopiloot: voertuigen terugsturen naar post bij een melding die je nooit kunt voltooien (te groot geworden)', def: true },
+    { key: 'autoCrew', label: 'Voertuigen zonder personeel zelf bemannen (personeel vast koppelen)', def: true },
     { key: 'autoSanta', label: 'Kerstverzamelaar: verstopte kerstmannen in meldingen zelf zoeken en verzamelen', def: true },
     { key: 'autoAckRadio', label: 'Radiobericht "incident heeft zich uitgebreid" (status 7) zelf op Begrepen zetten', def: true },
     { key: 'autoReleasePrisoners', label: 'Arrestant vrijlaten als je geen cel hebt (zodat de politie weer vrij is)', def: true },
@@ -3010,7 +3011,7 @@
         });
         staffNote.append(go);
       }
-      const planNode = await renderPlan(balance, expansionSteps(expansionStatus(fireStations, buildings), buildings, vehicles, balance, readWaiting()));
+      const planNode = await renderPlan(balance, [...expansionSteps(expansionStatus(fireStations, buildings), buildings, vehicles, balance, readWaiting()), ...shortageSteps(readMissionList('#mission_list'), vehicles, buildings)]);
       const costNode = renderCostOverview();
       costNode.prepend(renameAllButton());
       costNode.prepend(assignCrewButton());
@@ -3582,6 +3583,7 @@
         skipUnstaffedPolice: ['Politie/ambu overslaan bij tekort', 'Pure politie- of ambulancemeldingen wachten tot je genoeg eenheden hebt'],
         autoAbandonImpossible: ['Onmogelijke meldingen loslaten', 'Voertuigen terug naar post als je een melding nooit kunt voltooien'],
         completeOnly: ['Alleen als alles vrij is', 'Anders de melding overslaan'],
+        autoCrew: ['Voertuigen zelf bemannen', 'Koppelt vrij personeel vast aan politie/ambulance-voertuigen zonder bemanning'],
         autoSanta: ['Kerstmannen verzamelen', 'Zoekt verstopte kerstmannen in je meldingen (medaille Kerstverzamelaar)'],
         autoAckRadio: ['Uitgebreide incidenten bevestigen', 'Radiobericht "Begrepen" zelf indrukken als een brand of incident groter wordt'],
         autoReleasePrisoners: ['Arrestant vrijlaten zonder cel', 'Zodat de politie weer vrij is'],
@@ -3691,7 +3693,7 @@
     const switches = document.createElement('div');
     switches.className = 'mks-switches';
     switches.style.marginTop = '8px';
-    ['autoAlarm', 'autoSmartDispatch', 'skipUnstaffedPolice', 'autoAbandonImpossible', 'autoAckRadio', 'autoSanta', 'autoHire', 'autoClaimTasks'].forEach((k) => switches.append(switchRow(k)));
+    ['autoAlarm', 'autoSmartDispatch', 'skipUnstaffedPolice', 'autoAbandonImpossible', 'autoAckRadio', 'autoCrew', 'autoSanta', 'autoHire', 'autoClaimTasks'].forEach((k) => switches.append(switchRow(k)));
     head.append(status);
     wrap.append(head, rows, switches);
 
@@ -4284,9 +4286,21 @@
    * Binds free people of the car's own station to every basic car that has none (up to the car's crew size).
    * Re-reads each car's page first, so a car that already has its crew is left alone. Returns { cars, people, short: [captions] }.
    */
-  async function assignCrewToCars(onProgress = () => {}) {
+  const crewShortUntil = new Map(); // car id -> timestamp before which a car without free people is not re-read
+
+  /** Autopilot: crews cars that stand without personnel; cars that found nobody are retried after 10 minutes. */
+  async function autoAssignCrew() {
+    if (!setting('autoCrew') || document.hidden) return 0;
+    const res = await assignCrewToCars(() => {}, true);
+    if (res.cars) activityNote('Bemanning', `${res.people} mensen gekoppeld aan ${res.cars} voertuigen${res.short.length ? ` · geen personeel voor ${res.short.length}` : ''}`);
+    return res.cars;
+  }
+
+  async function assignCrewToCars(onProgress = () => {}, respectCooldown = false) {
     const [buildings, vehicles] = await Promise.all([fetchJson('/api/buildings', { fresh: true }), fetchJson('/api/vehicles', { fresh: true })]);
-    const todo = carsWithoutCrew(vehicles, buildings).sort((a, b) => a.building_id - b.building_id || a.id - b.id);
+    const todo = carsWithoutCrew(vehicles, buildings)
+      .filter((v) => !respectCooldown || (crewShortUntil.get(v.id) || 0) < Date.now())
+      .sort((a, b) => a.building_id - b.building_id || a.id - b.id);
     const result = { cars: 0, people: 0, short: [] };
     for (const [i, v] of todo.entries()) {
       onProgress(i + 1, todo.length);
@@ -4306,7 +4320,10 @@
           result.cars += 1;
           result.people += done;
         }
-        if (need > 0) result.short.push(v.caption);
+        if (need > 0) {
+          result.short.push(v.caption);
+          crewShortUntil.set(v.id, Date.now() + 10 * 60e3);
+        }
       } catch (e) {
         log('assign crew failed', v.id, e);
         result.short.push(v.caption);
@@ -7877,6 +7894,52 @@ ${rows
     return `🏫 ${label}: alle klaslokalen bezet${run.length ? ` door ${run.join(', ')}` : ''}${st.running.some((r) => r.freePlaces > 0) ? ' · er zijn nog vrije plaatsen in een lopende les' : ''}`;
   }
   /* ------------------------------------------------------------------ */
+  /* Shortage-driven advice: unique vehicles that open missions wait for  */
+  /* ------------------------------------------------------------------ */
+
+  // Shop prices (credits) read from the vehicle shop, Dec 2026; other kinds fall back to an estimate
+  const SHORTAGE_PRICE = { mobile_command_vehicles: 25500, elw3: 27500 };
+  const SHORTAGE_TRAINING = { mobile_command_vehicles: 'Hoofd Officier van Dienst - Brandweer (brandweeracademie)', elw3: 'speciale opleiding (zie de winkel)' };
+  const SHORTAGE_MIN_WAITING = 3; // at least this many open missions must wait for the same kind
+  const SHORTAGE_MAX_EXTRA = 6;
+
+  /**
+   * Kinds of fire vehicles that several open missions wait for while you own fewer than that. The realistic VRU set
+   * (2 HOvD, 2 CO) is not enough for the game: each mission that misses one keeps all its other vehicles standing there.
+   * Returns plan steps (kind 'special', same shape as the expansion steps). Pure.
+   */
+  function shortageSteps(missions, vehicles, buildings, stationOf = (v) => v.building_id) {
+    const owned = {};
+    vehicles.forEach((v) => vehicleCategories(v).forEach((k) => (owned[k] = (owned[k] || 0) + 1)));
+    const waiting = {};
+    const locked = {};
+    const scene = sceneCounts(vehicles);
+    missions
+      .filter((m) => m.state !== 'green' && m.missing)
+      .forEach((m) =>
+        Object.entries(m.missing.missing || {}).forEach(([k, n]) => {
+          if (!(n > 0) || !(k in SHORTAGE_PRICE)) return;
+          waiting[k] = (waiting[k] || 0) + 1;
+          locked[k] = (locked[k] || 0) + (scene[m.id] || 0);
+        }),
+      );
+    return Object.entries(waiting)
+      .filter(([k, n]) => n >= SHORTAGE_MIN_WAITING && n > (owned[k] || 0))
+      .map(([k, n]) => {
+        const extra = Math.min(SHORTAGE_MAX_EXTRA, n - (owned[k] || 0));
+        const label = DISPATCH_CATEGORIES[k]?.label || k;
+        const home = vehicles.find((v) => vehicleCategories(v).includes(k));
+        const host = buildings.find((b) => b.id === (home && stationOf(home))) || buildings.find((b) => b.building_type === BUILDING.FIRE);
+        return {
+          tier: 1, kind: 'special', key: 'fire', icon: '🚨', title: `Tekort ${label}`, b: host,
+          value: 20 + 8 * n + Math.min(40, (locked[k] || 0) / 2), cost: extra * SHORTAGE_PRICE[k],
+          action: `${extra} extra ${label} kopen`,
+          why: `${n} open meldingen wachten op een ${label} en je hebt er ${owned[k] || 0}: ${locked[k] || 0} voertuigen staan daardoor vast · ${formatCredits(SHORTAGE_PRICE[k])} per stuk · 🎓 ${SHORTAGE_TRAINING[k]}: eerst personeel opleiden`,
+          url: host ? `/buildings/${host.id}/vehicles/new` : '/',
+        };
+      });
+  }
+  /* ------------------------------------------------------------------ */
   /* Police / ambulance buildings: naming, auto-rename, auto-hire        */
   /* ------------------------------------------------------------------ */
 
@@ -8029,6 +8092,7 @@ ${rows
     trackedInterval('Politie/ambulance-taken', runExpansionOps, 5 * 60e3, 5000);
     trackedInterval('Ziekenhuis/cel', answerHospitalRequests, 20e3, 8000);
     trackedInterval('Radio', acknowledgeEscalations, 15e3, 6000);
+    trackedInterval('Bemanning', autoAssignCrew, 3 * 60e3, 15000);
     trackedInterval('Kerstmannen', autoScanSantas, 2 * 60e3, 20000);
     trackedInterval('Brandweer-namen', runFireNaming, 5 * 60e3, 12000);
   }

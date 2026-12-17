@@ -151,6 +151,7 @@
     trackedInterval('Politie/ambulance-taken', runExpansionOps, 5 * 60e3, 5000);
     trackedInterval('Ziekenhuis/cel', answerHospitalRequests, 20e3, 8000);
     trackedInterval('Radio', acknowledgeEscalations, 15e3, 6000);
+    trackedInterval('Bemanning', autoAssignCrew, 3 * 60e3, 15000);
     trackedInterval('Kerstmannen', autoScanSantas, 2 * 60e3, 20000);
     trackedInterval('Brandweer-namen', runFireNaming, 5 * 60e3, 12000);
   }
