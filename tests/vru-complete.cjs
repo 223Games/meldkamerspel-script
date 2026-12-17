@@ -2,7 +2,7 @@
 const { JSDOM } = require('jsdom');
 const path = require('path');
 const code = require('fs').readFileSync(path.join(__dirname, '..', 'meldkamerspel.user.js'), 'utf8');
-const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { shortageSteps, rarityBonuses, parseAcademyPage, academyLine, santaClaimLinks, parseCrewPage, carsWithoutCrew, selectVehicles, vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, vehicleCategories, pickPrisonerLinks, isEscalated, missionValue, planFireRenames, learnSuffixes, missionPriority, sceneCounts, applyUrgency, initActivityBar, trackedInterval, activityNote, activityTasks, isUnstaffedPoliceMission, planAbandon, hopelessMissionIds, specialistHome, specialistReadiness, expansionSteps, stationExtensionNeeded, extensionForVehicle, policeAmbulanceSpecials, academySteps, educationAt, educationState, setPoliceEducation: (v) => { policeEducation = v; }, NON_FIRE_MISSING, parseNextLevelPrice, escalationAckButtons, renderUnitSpecialists, renderCostOverview };\n})();');
+const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { trainingNeeds, shortageSteps, rarityBonuses, parseAcademyPage, academyLine, santaClaimLinks, parseCrewPage, carsWithoutCrew, selectVehicles, vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, vehicleCategories, pickPrisonerLinks, isEscalated, missionValue, planFireRenames, learnSuffixes, missionPriority, sceneCounts, applyUrgency, initActivityBar, trackedInterval, activityNote, activityTasks, isUnstaffedPoliceMission, planAbandon, hopelessMissionIds, specialistHome, specialistReadiness, expansionSteps, stationExtensionNeeded, extensionForVehicle, policeAmbulanceSpecials, academySteps, educationAt, educationState, setPoliceEducation: (v) => { policeEducation = v; }, NON_FIRE_MISSING, parseNextLevelPrice, escalationAckButtons, renderUnitSpecialists, renderCostOverview };\n})();');
 if (body === code) throw new Error('footer not found');
 const w = new JSDOM('<div id="mission_list"></div>', { url: 'https://www.meldkamerspel.com/', runScripts: 'outside-only' }).window;
 Object.assign(w, { GM_getValue: (k, d) => d, GM_setValue: () => {}, GM_registerMenuCommand: () => {}, GM_xmlhttpRequest: () => {}, unsafeWindow: w });
@@ -367,6 +367,13 @@ const checks = {
     const none = w.__mks.shortageSteps([mk('m1'), mk('m2')], vs, bs);
     const s = w.__mks.shortageSteps([mk('m1'), mk('m2'), mk('m3'), mk('m4'), mk('m5')], vs, bs);
     return none.length === 0 && s.length === 1 && /3 extra HOvD/.test(s[0].action) && s[0].cost === 3 * 25500 && s[0].url === '/buildings/9/vehicles/new';
+  })(),
+  trainingNeeds: (() => {
+    const b = [{ id: 5, building_type: 3, caption: 'AWB 09-124' }, { id: 6, building_type: 3, caption: 'AWB 09-125' }];
+    const vs = [{ id: 1, building_id: 5, caption: 'AWB 09-124 NHT' }, { id: 2, building_id: 6, caption: 'AWB 09-125 NHT' }];
+    const people = { 5: [{ education: 'Noodhulpteam', status: 'Beschikbaar' }], 6: [1, 2, 3, 4].map(() => ({ education: 'Noodhulpteam', status: 'Beschikbaar' })) };
+    const r = w.__mks.trainingNeeds(b, vs, people);
+    return r.length === 1 && r[0].building.id === 5 && r[0].missing === 3 && r[0].trained === 1;
   })(),
   opsCloseGap: gap.renames.length === 1 && gap.renames[0].to === 'POL 44-01 DA Noodhulp',
   upgradeStep: upg.length === 1 && upg[0].cost === 10000 && w.__mks.expansionUpgradeSteps([{ id: 1, caption: 'POL 42 Utrecht Noord', building_type: 5, level: 1 }], [{ building_id: 1 }]).length === 0,

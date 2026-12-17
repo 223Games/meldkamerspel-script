@@ -453,6 +453,7 @@
           act: cc.querySelectorAll('[data-mks-step="now"]').length,
           opt: cc.querySelectorAll('[data-mks-step="later"]').length,
         })),
+        card('advice', '🎓 Personeel dat opgeleid moet worden (politie & ambulance)', renderTrainingNeeds(buildings, vehicles), (cc) => ({ act: cc.querySelectorAll('[data-mks-train]').length, opt: 0 })),
         ...[
           ['fire', '🧑‍🚒', 'Specialisten & opleidingen', await specialistsNode(), (cc) => ({
             act: cc.querySelectorAll('[data-mks-specialist="act"], [data-mks-training="act"]').length,
