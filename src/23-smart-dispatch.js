@@ -55,7 +55,31 @@
    */
   function missionPriority(mission, credits, scene) {
     // A red bar that is running (the mission is failing) pushes it up: the further along, the harder
-    return missionValue(mission, credits) + 300 * Math.min(12, scene[mission.id] || 0) + 25 * (mission.urgent || 0);
+    return missionValue(mission, credits) + 300 * Math.min(12, scene[mission.id] || 0) + 25 * (mission.urgent || 0) + (rarityById.get(mission.id) || 0);
+  }
+
+  // Unique vehicles (HOvD, specials: you own 1-3 of a kind): a mission that needs one goes first, so the one you have
+  // goes to a mission that can finish with it instead of being spread over many that all stay open
+  const UNIQUE_MAX_OWNED = 3;
+  const rarityById = new Map(); // missionId -> bonus, refreshed every autopilot round
+  /** Bonus per open mission for every needed kind that you own only 1-3 of (600 / 400 / 200 each, max 1200). Pure. */
+  function rarityBonuses(missions, vehicles, types) {
+    const owned = {};
+    vehicles.forEach((v) => vehicleCategories(v).forEach((k) => (owned[k] = (owned[k] || 0) + 1)));
+    const out = new Map();
+    missions
+      .filter((m) => m.state !== 'green')
+      .forEach((m) => {
+        const bonus = Object.entries(missionNeeds(m, types))
+          .filter(([k, n]) => n > 0 && owned[k] > 0 && owned[k] <= UNIQUE_MAX_OWNED)
+          .reduce((sum, [k]) => sum + 200 * (UNIQUE_MAX_OWNED + 1 - owned[k]), 0);
+        if (bonus) out.set(m.id, Math.min(1200, bonus));
+      });
+    return out;
+  }
+  function refreshRarity(missions, vehicles, types) {
+    rarityById.clear();
+    rarityBonuses(missions, vehicles, types).forEach((v, k) => rarityById.set(k, v));
   }
 
   /** Dispatch categories an API vehicle counts for. Pure. */
@@ -344,6 +368,7 @@
 
   async function autoAlarmRound(missions, credits, maxTries = 50, vehicles = [], types = {}) {
     const scene = sceneCounts(vehicles);
+    refreshRarity(missions, vehicles, types);
     if (!setting('autoAlarm')) return 0;
     const openIds = new Set(
       [...document.querySelectorAll('iframe.lightbox_iframe')].filter((f) => f.offsetParent !== null).map((f) => (f.src.match(/\/missions\/(\d+)/) || [])[1]),
@@ -443,6 +468,7 @@
       // Cheap exit: nothing is waiting for vehicles, so there is nothing to untangle
       if (!missionRows.some((m) => m.state !== 'green')) return;
       const [vehicles, buildings, types, credits] = await Promise.all([fetchJson('/api/vehicles'), fetchJson('/api/buildings'), loadMissionTypes(), loadMissionCredits()]);
+      refreshRarity(missionRows, vehicles, types);
       const plans = !setting('autoSmartDispatch') ? [] : planRecalls({
         missions: missionRows,
         vehicles,
