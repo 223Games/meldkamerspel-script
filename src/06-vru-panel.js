@@ -453,7 +453,10 @@
           act: cc.querySelectorAll('[data-mks-step="now"]').length,
           opt: cc.querySelectorAll('[data-mks-step="later"]').length,
         })),
-        card('advice', '🎓 Personeel dat opgeleid moet worden (politie & ambulance)', renderTrainingNeeds(buildings, vehicles), (cc) => ({ act: cc.querySelectorAll('[data-mks-train]').length, opt: 0 })),
+        card('advice', '🎓 Personeel dat opgeleid moet worden (brandweer, politie & ambulance)', merged([['🧑‍🚒 Brandweer', await renderTraining()], ['🚓🚑 Politie & ambulance', renderTrainingNeeds(buildings, vehicles)]]), (cc) => ({
+          act: cc.querySelectorAll('[data-mks-train], [data-mks-training="act"]').length,
+          opt: cc.querySelectorAll('[data-mks-training="opt"]').length,
+        })),
         ...[
           ['fire', '🧑‍🚒', 'Specialisten & opleidingen', await specialistsNode(), (cc) => ({
             act: cc.querySelectorAll('[data-mks-specialist="act"], [data-mks-training="act"]').length,
@@ -506,7 +509,7 @@
     }
 
     async function specialistsNode() {
-      const node = merged([['Ontdekt & thuiskazerne', await renderSpecialists()], ['Wachtrij voor de academie', await renderTraining()]]);
+      const node = merged([['Ontdekt & thuiskazerne', await renderSpecialists()]]);
       return node;
     }
 

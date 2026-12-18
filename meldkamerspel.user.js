@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.88.0
+// @version      7.88.1
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -3021,7 +3021,10 @@
           act: cc.querySelectorAll('[data-mks-step="now"]').length,
           opt: cc.querySelectorAll('[data-mks-step="later"]').length,
         })),
-        card('advice', '🎓 Personeel dat opgeleid moet worden (politie & ambulance)', renderTrainingNeeds(buildings, vehicles), (cc) => ({ act: cc.querySelectorAll('[data-mks-train]').length, opt: 0 })),
+        card('advice', '🎓 Personeel dat opgeleid moet worden (brandweer, politie & ambulance)', merged([['🧑‍🚒 Brandweer', await renderTraining()], ['🚓🚑 Politie & ambulance', renderTrainingNeeds(buildings, vehicles)]]), (cc) => ({
+          act: cc.querySelectorAll('[data-mks-train], [data-mks-training="act"]').length,
+          opt: cc.querySelectorAll('[data-mks-training="opt"]').length,
+        })),
         ...[
           ['fire', '🧑‍🚒', 'Specialisten & opleidingen', await specialistsNode(), (cc) => ({
             act: cc.querySelectorAll('[data-mks-specialist="act"], [data-mks-training="act"]').length,
@@ -3074,7 +3077,7 @@
     }
 
     async function specialistsNode() {
-      const node = merged([['Ontdekt & thuiskazerne', await renderSpecialists()], ['Wachtrij voor de academie', await renderTraining()]]);
+      const node = merged([['Ontdekt & thuiskazerne', await renderSpecialists()]]);
       return node;
     }
 
