@@ -1,11 +1,12 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.90.0
+// @version      7.91.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
 // @grant        GM_xmlhttpRequest
+// @grant        GM_info
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
@@ -2110,11 +2111,47 @@
   // Panels ask for /api/buildings and /api/vehicles many times at once: share one response for 3 s.
   // Pass { fresh: true } right after an action (move, buy, build) to see its result.
   const jsonCache = new Map();
+  // Never more than 6 requests at once (a burst of 30 parallel page loads makes the game answer 429), and a failed
+  // request (429 / 5xx) is retried twice with a growing pause. A login redirect or 401/403 means the session is gone.
+  const MAX_PARALLEL_REQUESTS = 6;
+  let netActive = 0;
+  const netWaiting = [];
+  const withNetSlot = async (fn) => {
+    while (netActive >= MAX_PARALLEL_REQUESTS) await new Promise((resolve) => netWaiting.push(resolve));
+    netActive += 1;
+    try {
+      return await fn();
+    } finally {
+      netActive -= 1;
+      netWaiting.shift()?.();
+    }
+  };
+  let sessionLostAt = 0;
+  const sessionLost = () => Date.now() - sessionLostAt < 10 * 60e3;
+  async function resilientFetch(url, options = {}, { retries = 2, pause = 1500 } = {}) {
+    for (let attempt = 0; ; attempt += 1) {
+      const res = await withNetSlot(() => fetch(url, options));
+      if ((res.status === 429 || res.status >= 500) && attempt < retries) {
+        await new Promise((resolve) => setTimeout(resolve, pause * 2 ** attempt + Math.random() * pause * 0.3));
+        continue;
+      }
+      if (res.status === 401 || res.status === 403 || (res.redirected && /sign_in|login/i.test(res.url || ''))) {
+        if (!sessionLost()) showToast('⚠️ Je sessie lijkt verlopen: log opnieuw in op meldkamerspel.com, dan gaat het script verder.');
+        sessionLostAt = Date.now();
+        throw new Error(`sessie verlopen (HTTP ${res.status})`);
+      }
+      return res;
+    }
+  }
+
   const fetchJson = (url, { fresh = false } = {}) => {
     const hit = jsonCache.get(url);
     if (!fresh && hit && Date.now() - hit.ts < 3000) return hit.promise;
-    const promise = fetch(url, { credentials: 'include', cache: 'no-store' })
-      .then((r) => r.json())
+    const promise = resilientFetch(url, { credentials: 'include', cache: 'no-store' })
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status} bij ${url}`);
+        return r.json();
+      })
       .catch((e) => {
         jsonCache.delete(url);
         throw e;
@@ -2175,7 +2212,7 @@
   }
 
   const fetchDoc = async (url) =>
-    new DOMParser().parseFromString(await fetch(url, { credentials: 'include' }).then((r) => r.text()), 'text/html');
+    new DOMParser().parseFromString(await resilientFetch(url, { credentials: 'include' }).then((r) => r.text()), 'text/html');
 
   /* ---------- Build form: VRU station picker + TS + remember for hiring ---------- */
 
@@ -4263,7 +4300,7 @@
   /* ------------------------------------------------------------------ */
 
   // Basic cars only: specials (OvD-P, ME, drone...) need an education, so those stay a manual / specialist-plan job
-  const BASIC_CREW_CAPTION = /Noodhulp|NH-O|Ambulance/i;
+  const BASIC_CREW_CAPTION = /Noodhulp|NH-O|Ambulance|\bNHT\b/i;
   const BASIC_CREW_BUILDINGS = new Set(Object.keys(EXPANSION_TYPES).filter((t) => EXPANSION_TYPES[t] !== 'me').map(Number));
 
   /** Reads the game's "Personeel toewijzen" page of one vehicle (pure). Free = status "Beschikbaar"; bound here = linked to this vehicle. */
@@ -4296,7 +4333,7 @@
 
   /** Autopilot: crews cars that stand without personnel; cars that found nobody are retried after 10 minutes. */
   async function autoAssignCrew() {
-    if (!setting('autoCrew') || document.hidden) return 0;
+    if (!setting('autoCrew')) return 0;
     const res = await assignCrewToCars(() => {}, true);
     if (res.cars) activityNote('Bemanning', `${res.people} mensen gekoppeld aan ${res.cars} voertuigen${res.short.length ? ` · geen personeel voor ${res.short.length}` : ''}`);
     return res.cars;
@@ -7148,7 +7185,7 @@ ${rows
 
   /** Autopilot: start the first queued course of vehicles that already stand idle, at most one per round. Off by default. */
   async function autoStartTraining() {
-    if (!setting('autoTrain') || document.hidden) return 0;
+    if (!setting('autoTrain')) return 0;
     const { queue, buildings } = await loadTrainingQueue();
     for (const q of queue.filter((x) => x.owned && !x.running)) {
       const key = `${q.education}:${q.station?.id}`;
@@ -8266,6 +8303,7 @@ ${rows
     trackedInterval('Ziekenhuis/cel', answerHospitalRequests, 20e3, 8000);
     trackedInterval('Radio', acknowledgeEscalations, 15e3, 6000);
     trackedInterval('Bemanning', autoAssignCrew, 3 * 60e3, 15000);
+    trackedInterval('Update', checkForUpdate, 6 * 3600e3, 90000);
     trackedInterval('Opleidingen', autoStartTraining, 5 * 60e3, 45000);
     trackedInterval('Kerstmannen', autoScanSantas, 2 * 60e3, 20000);
     trackedInterval('Brandweer-namen', runFireNaming, 5 * 60e3, 12000);
@@ -8490,7 +8528,7 @@ ${rows
   let hospitalBusy = false;
   /** Answers every pending ambulance radio request (status 5) by itself. */
   async function answerHospitalRequests() {
-    if (hospitalBusy || document.hidden || !CONFIG.vru.autoHospital) return;
+    if (hospitalBusy || !CONFIG.vru.autoHospital) return;
     hospitalBusy = true;
     try {
       const vehicles = await fetchJson('/api/vehicles', { fresh: true });
@@ -9253,8 +9291,8 @@ ${rows
 
   /** One autopilot round: recall vehicles from stuck missions, then alarm the mission that became complete. */
   async function runSmartDispatch() {
-    // Not while the tab is in the background or a mission window is open (the user is dispatching by hand)
-    if (smartBusy || document.hidden || !(setting('autoSmartDispatch') || setting('autoAlarm'))) return;
+    // Also runs in a background tab (the browser only slows the timers down to about once a minute)
+    if (smartBusy || !(setting('autoSmartDispatch') || setting('autoAlarm'))) return;
     smartBusy = true;
     try {
       // Events (open days, exercises) sit in their own list; they count as missions too
@@ -9486,6 +9524,40 @@ ${rows
         showToast(`🏷️ Hernoemd: ${escapeHtml(r.from.trim())} → <b>${escapeHtml(r.to)}</b>`);
       }
     }
+  }
+  /* ------------------------------------------------------------------ */
+  /* Update check: tell when a newer version of this script is published  */
+  /* ------------------------------------------------------------------ */
+
+  const UPDATE_URL = 'https://raw.githubusercontent.com/223Games/meldkamerspel-script/main/meldkamerspel.user.js';
+
+  /** "7.10.2" vs "7.9.0": true when `a` is newer than `b` (pure). */
+  function isNewerVersion(a, b) {
+    const pa = String(a).split('.').map(Number);
+    const pb = String(b).split('.').map(Number);
+    for (let i = 0; i < 3; i += 1) {
+      if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
+    }
+    return false;
+  }
+
+  const currentVersion = () => (typeof GM_info !== 'undefined' && GM_info?.script?.version) || null;
+
+  /** Reads the published @version (pure). */
+  const versionFromSource = (text) => String(text).match(/@version\s+(\d+\.\d+\.\d+)/)?.[1] || null;
+
+  async function checkForUpdate() {
+    const mine = currentVersion();
+    if (!mine) return null;
+    const text = await new Promise((resolve, reject) =>
+      GM_xmlhttpRequest({ method: 'GET', url: `${UPDATE_URL}?t=${Date.now()}`, timeout: 15000, onload: (r) => resolve(r.responseText || ''), onerror: reject, ontimeout: reject }),
+    );
+    const latest = versionFromSource(text.slice(0, 2000));
+    if (latest && isNewerVersion(latest, mine) && storage.get('update_notified') !== latest) {
+      storage.set('update_notified', latest);
+      showToast(`⬆️ Nieuwe scriptversie ${latest} (jij hebt ${mine}). Tampermonkey → Dashboard → dit script → "Op updates controleren", of <a href="${UPDATE_URL}" target="_blank">installeer direct</a>.`);
+    }
+    return latest;
   }
   boot();
 })();

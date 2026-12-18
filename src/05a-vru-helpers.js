@@ -72,11 +72,47 @@
   // Panels ask for /api/buildings and /api/vehicles many times at once: share one response for 3 s.
   // Pass { fresh: true } right after an action (move, buy, build) to see its result.
   const jsonCache = new Map();
+  // Never more than 6 requests at once (a burst of 30 parallel page loads makes the game answer 429), and a failed
+  // request (429 / 5xx) is retried twice with a growing pause. A login redirect or 401/403 means the session is gone.
+  const MAX_PARALLEL_REQUESTS = 6;
+  let netActive = 0;
+  const netWaiting = [];
+  const withNetSlot = async (fn) => {
+    while (netActive >= MAX_PARALLEL_REQUESTS) await new Promise((resolve) => netWaiting.push(resolve));
+    netActive += 1;
+    try {
+      return await fn();
+    } finally {
+      netActive -= 1;
+      netWaiting.shift()?.();
+    }
+  };
+  let sessionLostAt = 0;
+  const sessionLost = () => Date.now() - sessionLostAt < 10 * 60e3;
+  async function resilientFetch(url, options = {}, { retries = 2, pause = 1500 } = {}) {
+    for (let attempt = 0; ; attempt += 1) {
+      const res = await withNetSlot(() => fetch(url, options));
+      if ((res.status === 429 || res.status >= 500) && attempt < retries) {
+        await new Promise((resolve) => setTimeout(resolve, pause * 2 ** attempt + Math.random() * pause * 0.3));
+        continue;
+      }
+      if (res.status === 401 || res.status === 403 || (res.redirected && /sign_in|login/i.test(res.url || ''))) {
+        if (!sessionLost()) showToast('⚠️ Je sessie lijkt verlopen: log opnieuw in op meldkamerspel.com, dan gaat het script verder.');
+        sessionLostAt = Date.now();
+        throw new Error(`sessie verlopen (HTTP ${res.status})`);
+      }
+      return res;
+    }
+  }
+
   const fetchJson = (url, { fresh = false } = {}) => {
     const hit = jsonCache.get(url);
     if (!fresh && hit && Date.now() - hit.ts < 3000) return hit.promise;
-    const promise = fetch(url, { credentials: 'include', cache: 'no-store' })
-      .then((r) => r.json())
+    const promise = resilientFetch(url, { credentials: 'include', cache: 'no-store' })
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status} bij ${url}`);
+        return r.json();
+      })
       .catch((e) => {
         jsonCache.delete(url);
         throw e;
@@ -137,4 +173,4 @@
   }
 
   const fetchDoc = async (url) =>
-    new DOMParser().parseFromString(await fetch(url, { credentials: 'include' }).then((r) => r.text()), 'text/html');
+    new DOMParser().parseFromString(await resilientFetch(url, { credentials: 'include' }).then((r) => r.text()), 'text/html');

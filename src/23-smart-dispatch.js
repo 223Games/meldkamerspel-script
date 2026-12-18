@@ -456,8 +456,8 @@
 
   /** One autopilot round: recall vehicles from stuck missions, then alarm the mission that became complete. */
   async function runSmartDispatch() {
-    // Not while the tab is in the background or a mission window is open (the user is dispatching by hand)
-    if (smartBusy || document.hidden || !(setting('autoSmartDispatch') || setting('autoAlarm'))) return;
+    // Also runs in a background tab (the browser only slows the timers down to about once a minute)
+    if (smartBusy || !(setting('autoSmartDispatch') || setting('autoAlarm'))) return;
     smartBusy = true;
     try {
       // Events (open days, exercises) sit in their own list; they count as missions too

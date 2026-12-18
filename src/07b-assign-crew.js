@@ -3,7 +3,7 @@
   /* ------------------------------------------------------------------ */
 
   // Basic cars only: specials (OvD-P, ME, drone...) need an education, so those stay a manual / specialist-plan job
-  const BASIC_CREW_CAPTION = /Noodhulp|NH-O|Ambulance/i;
+  const BASIC_CREW_CAPTION = /Noodhulp|NH-O|Ambulance|\bNHT\b/i;
   const BASIC_CREW_BUILDINGS = new Set(Object.keys(EXPANSION_TYPES).filter((t) => EXPANSION_TYPES[t] !== 'me').map(Number));
 
   /** Reads the game's "Personeel toewijzen" page of one vehicle (pure). Free = status "Beschikbaar"; bound here = linked to this vehicle. */
@@ -36,7 +36,7 @@
 
   /** Autopilot: crews cars that stand without personnel; cars that found nobody are retried after 10 minutes. */
   async function autoAssignCrew() {
-    if (!setting('autoCrew') || document.hidden) return 0;
+    if (!setting('autoCrew')) return 0;
     const res = await assignCrewToCars(() => {}, true);
     if (res.cars) activityNote('Bemanning', `${res.people} mensen gekoppeld aan ${res.cars} voertuigen${res.short.length ? ` · geen personeel voor ${res.short.length}` : ''}`);
     return res.cars;

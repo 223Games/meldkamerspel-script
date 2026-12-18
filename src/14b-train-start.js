@@ -81,7 +81,7 @@
 
   /** Autopilot: start the first queued course of vehicles that already stand idle, at most one per round. Off by default. */
   async function autoStartTraining() {
-    if (!setting('autoTrain') || document.hidden) return 0;
+    if (!setting('autoTrain')) return 0;
     const { queue, buildings } = await loadTrainingQueue();
     for (const q of queue.filter((x) => x.owned && !x.running)) {
       const key = `${q.education}:${q.station?.id}`;
