@@ -110,31 +110,37 @@
     return [...fromSpecialists, ...fromExtensions].sort((a, b) => !!a.running - !!b.running || b.score - a.score);
   }
 
+  /** Loads everything the training list needs; shared by the card and the autopilot. */
+  async function loadTrainingQueue() {
+    const [data, buildings, vehicles, academyState] = await Promise.all([
+      analysePersonnel(),
+      fetchJson('/api/buildings'),
+      fetchJson('/api/vehicles'),
+      loadAcademyState(),
+    ]);
+    data.extensionStats ||= await loadExtensionMissionStats(countFireStations(buildings)).catch(() => ({})); // shared with the plan
+    await Promise.all([loadPoliceEducation(buildings, vehicles).catch(() => null), loadAcademies(buildings).catch(() => null)]);
+    // One list for fire, police and ambulance: every row is a vehicle you own (or want) that lacks trained people
+    const police = trainingNeeds(buildings, vehicles, policeEducation).map((r) => {
+      const lesson = (academyStates?.[r.item.cat]?.running || []).find((l) => String(l.name).toLowerCase() === r.item.education.toLowerCase());
+      return {
+        cat: r.item.cat, education: r.item.education, vehicle: r.item.label, owned: true, missions: 0, unlocked: r.item.demand,
+        people: r.missing ?? r.need, station: r.building, running: lesson ? { endsAt: lesson.endsAt } : null, days: null,
+        academyNote: academyLine(r.item.cat, academyStates?.[r.item.cat]), noAcademy: !r.academy, score: 3000 + r.item.demand,
+      };
+    });
+    const queue = [...buildTrainingQueue(collectSpecialists(data, buildings, vehicles), academyState, untrainedExtensionNeeds(data, notOwnedStats())), ...police].sort(
+      (a, b) => !!a.running - !!b.running || b.score - a.score
+    );
+    return { queue, buildings, vehicles, academyState };
+  }
+
   async function renderTraining() {
     const wrap = document.createElement('div');
     wrap.innerHTML = '<em>Opleidingen laden…</em>';
     (async () => {
       try {
-        const [data, buildings, vehicles, academyState] = await Promise.all([
-          analysePersonnel(),
-          fetchJson('/api/buildings'),
-          fetchJson('/api/vehicles'),
-          loadAcademyState(),
-        ]);
-        data.extensionStats ||= await loadExtensionMissionStats(countFireStations(buildings)).catch(() => ({})); // shared with the plan
-        await Promise.all([loadPoliceEducation(buildings, vehicles).catch(() => null), loadAcademies(buildings).catch(() => null)]);
-        // One list for fire, police and ambulance: every row is a vehicle you own (or want) that lacks trained people
-        const police = trainingNeeds(buildings, vehicles, policeEducation).map((r) => {
-          const lesson = (academyStates?.[r.item.cat]?.running || []).find((l) => String(l.name).toLowerCase() === r.item.education.toLowerCase());
-          return {
-            cat: r.item.cat, education: r.item.education, vehicle: r.item.label, owned: true, missions: 0, unlocked: r.item.demand,
-            people: r.missing ?? r.need, station: r.building, running: lesson ? { endsAt: lesson.endsAt } : null, days: null,
-            academyNote: academyLine(r.item.cat, academyStates?.[r.item.cat]), noAcademy: !r.academy, score: 3000 + r.item.demand,
-          };
-        });
-        const queue = [...buildTrainingQueue(collectSpecialists(data, buildings, vehicles), academyState, untrainedExtensionNeeds(data, notOwnedStats())), ...police].sort(
-          (a, b) => !!a.running - !!b.running || b.score - a.score
-        );
+        const { queue, buildings, academyState } = await loadTrainingQueue();
         const short = shortPost;
         const open = (url) => (typeof unsafeWindow.lightboxOpen === 'function' ? unsafeWindow.lightboxOpen(url) : window.open(url, '_blank'));
         const when = (ts) => {
@@ -151,6 +157,22 @@
           const r = makeRow(html, ...buttons);
           if (attr) r.dataset.mksTraining = attr;
           wrap.append(r);
+        };
+        const startButton = (q, buildingsNow) => {
+          const a = document.createElement('a');
+          a.href = '#';
+          a.className = 'btn btn-xs btn-success';
+          a.textContent = 'Nu opleiden';
+          a.title = 'Start deze les met vrij personeel van de aangegeven post (kost credits in het spel)';
+          a.addEventListener('click', async (e) => {
+            e.preventDefault();
+            a.textContent = 'Bezig…';
+            const res = await startTraining(q, buildingsNow).catch((err) => ({ ok: false, text: String(err.message || err) }));
+            a.textContent = res.ok ? '✅ gestart' : '⚠️ niet gestart';
+            a.title = res.text;
+            if (!res.ok) showToast(`Opleiding niet gestart: ${res.text}`);
+          });
+          return a;
         };
         const btn = (label, url) => {
           const a = document.createElement('a');
@@ -210,7 +232,8 @@
                 ? `loopt al, klaar ${when(q.running.endsAt)}`
                 : `${q.days ? `${q.days} dagen · ` : ''}${q.people} personen${q.station ? ` van <b>${short(q.station.caption)}</b>` : ''}${why.length ? ` · ${why.join(' · ')}` : ''}${q.noAcademy ? ' · ⚠️ geen academie gevonden die dit aanbiedt' : ''}`
             }</small>`,
-            q.running ? null : 'opt'
+            q.running ? null : 'opt',
+            q.running ? null : startButton(q, buildings)
           );
         });
         const foot = document.createElement('small');

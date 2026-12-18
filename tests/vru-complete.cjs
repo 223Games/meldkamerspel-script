@@ -2,7 +2,7 @@
 const { JSDOM } = require('jsdom');
 const path = require('path');
 const code = require('fs').readFileSync(path.join(__dirname, '..', 'meldkamerspel.user.js'), 'utf8');
-const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { trainingNeeds, shortageSteps, rarityBonuses, parseAcademyPage, academyLine, santaClaimLinks, parseCrewPage, carsWithoutCrew, selectVehicles, vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, vehicleCategories, pickPrisonerLinks, isEscalated, missionValue, planFireRenames, learnSuffixes, missionPriority, sceneCounts, applyUrgency, initActivityBar, trackedInterval, activityNote, activityTasks, isUnstaffedPoliceMission, planAbandon, hopelessMissionIds, specialistHome, specialistReadiness, expansionSteps, stationExtensionNeeded, extensionForVehicle, policeAmbulanceSpecials, academySteps, educationAt, educationState, setPoliceEducation: (v) => { policeEducation = v; }, NON_FIRE_MISSING, parseNextLevelPrice, escalationAckButtons, renderUnitSpecialists, renderCostOverview };\n})();');
+const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { parseCoursePicker, parseSchoolingPeople, courseFormBody, trainingNeeds, shortageSteps, rarityBonuses, parseAcademyPage, academyLine, santaClaimLinks, parseCrewPage, carsWithoutCrew, selectVehicles, vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, vehicleCategories, pickPrisonerLinks, isEscalated, missionValue, planFireRenames, learnSuffixes, missionPriority, sceneCounts, applyUrgency, initActivityBar, trackedInterval, activityNote, activityTasks, isUnstaffedPoliceMission, planAbandon, hopelessMissionIds, specialistHome, specialistReadiness, expansionSteps, stationExtensionNeeded, extensionForVehicle, policeAmbulanceSpecials, academySteps, educationAt, educationState, setPoliceEducation: (v) => { policeEducation = v; }, NON_FIRE_MISSING, parseNextLevelPrice, escalationAckButtons, renderUnitSpecialists, renderCostOverview };\n})();');
 if (body === code) throw new Error('footer not found');
 const w = new JSDOM('<div id="mission_list"></div>', { url: 'https://www.meldkamerspel.com/', runScripts: 'outside-only' }).window;
 Object.assign(w, { GM_getValue: (k, d) => d, GM_setValue: () => {}, GM_registerMenuCommand: () => {}, GM_xmlhttpRequest: () => {}, unsafeWindow: w });
@@ -374,6 +374,14 @@ const checks = {
     const people = { 5: [{ education: 'Noodhulpteam', status: 'Beschikbaar' }], 6: [1, 2, 3, 4].map(() => ({ education: 'Noodhulpteam', status: 'Beschikbaar' })) };
     const r = w.__mks.trainingNeeds(b, vs, people);
     return r.length === 1 && r[0].building.id === 5 && r[0].missing === 3 && r[0].trained === 1;
+  })(),
+  courseStart: (() => {
+    const html = '<select id="education_select"><option value="">Selecteer</option><option value="tow_trucks:20">Berger Training (4 dagen)</option></select><table><tr><td><input type="checkbox" class="schooling_checkbox" value="1" tow_trucks="true"></td><td>A</td><td>Berger Training</td><td></td></tr><tr><td><input type="checkbox" class="schooling_checkbox" value="2" tow_trucks="false"></td><td>B</td><td></td><td></td></tr><tr><td><input type="checkbox" class="schooling_checkbox" value="3" tow_trucks="false"></td><td>C</td><td></td><td>BRW 09-01 TS</td></tr></table>';
+    const d = new w.DOMParser().parseFromString(html, 'text/html');
+    const c = w.__mks.parseCoursePicker(d);
+    const p = w.__mks.parseSchoolingPeople(d, 'tow_trucks:20');
+    const body = w.__mks.courseFormBody('tok', 'tow_trucks:20', ['2', '5']);
+    return c.length === 1 && c[0].name === 'Berger Training' && c[0].days === 4 && p.filter((x) => x.free).map((x) => x.id).join() === '2' && /personal_ids%5B%5D=2&personal_ids%5B%5D=5/.test(body) && /education_select=tow_trucks%3A20/.test(body);
   })(),
   opsCloseGap: gap.renames.length === 1 && gap.renames[0].to === 'POL 44-01 DA Noodhulp',
   upgradeStep: upg.length === 1 && upg[0].cost === 10000 && w.__mks.expansionUpgradeSteps([{ id: 1, caption: 'POL 42 Utrecht Noord', building_type: 5, level: 1 }], [{ building_id: 1 }]).length === 0,

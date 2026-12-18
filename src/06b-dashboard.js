@@ -91,6 +91,7 @@
         skipUnstaffedPolice: ['Politie/ambu overslaan bij tekort', 'Pure politie- of ambulancemeldingen wachten tot je genoeg eenheden hebt'],
         autoAbandonImpossible: ['Onmogelijke meldingen loslaten', 'Voertuigen terug naar post als je een melding nooit kunt voltooien'],
         completeOnly: ['Alleen als alles vrij is', 'Anders de melding overslaan'],
+        autoTrain: ['Opleidingen zelf starten', 'Start de eerste les uit de wachtrij voor voertuigen die al stilstaan, met vrij personeel van die post (kost credits)'],
         autoCrew: ['Voertuigen zelf bemannen', 'Koppelt vrij personeel vast aan politie/ambulance-voertuigen zonder bemanning'],
         autoSanta: ['Kerstmannen verzamelen', 'Zoekt verstopte kerstmannen in je meldingen (medaille Kerstverzamelaar)'],
         autoAckRadio: ['Uitgebreide incidenten bevestigen', 'Radiobericht "Begrepen" zelf indrukken als een brand of incident groter wordt'],
@@ -201,7 +202,7 @@
     const switches = document.createElement('div');
     switches.className = 'mks-switches';
     switches.style.marginTop = '8px';
-    ['autoAlarm', 'autoSmartDispatch', 'skipUnstaffedPolice', 'autoAbandonImpossible', 'autoAckRadio', 'autoCrew', 'autoSanta', 'autoHire', 'autoClaimTasks'].forEach((k) => switches.append(switchRow(k)));
+    ['autoAlarm', 'autoSmartDispatch', 'skipUnstaffedPolice', 'autoAbandonImpossible', 'autoAckRadio', 'autoCrew', 'autoTrain', 'autoSanta', 'autoHire', 'autoClaimTasks'].forEach((k) => switches.append(switchRow(k)));
     head.append(status);
     wrap.append(head, rows, switches);
 
