@@ -163,7 +163,7 @@
           a.href = '#';
           a.className = 'btn btn-xs btn-success';
           a.textContent = 'Nu opleiden';
-          a.title = 'Start deze les met vrij personeel van de aangegeven post (kost credits in het spel)';
+          a.title = 'Start deze les met vrij personeel van de aangegeven post (eigen opleiding: gratis, het personeel is tijdens de les niet inzetbaar)';
           a.addEventListener('click', async (e) => {
             e.preventDefault();
             a.textContent = 'Bezig…';

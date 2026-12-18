@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.92.0
+// @version      7.92.1
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -81,7 +81,7 @@
     { key: 'autoSmartDispatch', label: 'Autopiloot: vastgelopen meldingen automatisch oplossen (voertuigen terughalen + alarmeren)', def: true },
     { key: 'skipUnstaffedPolice', label: 'Autopiloot: pure politie-/ambulancemeldingen overslaan zolang je niet genoeg vrije eenheden hebt om ze te vullen', def: true },
     { key: 'autoAbandonImpossible', label: 'Autopiloot: voertuigen terugsturen naar post bij een melding die je nooit kunt voltooien (te groot geworden)', def: true },
-    { key: 'autoTrain', label: 'Opleidingen zelf starten voor voertuigen die stilstaan (kost credits, max 1 les per 5 minuten)', def: false },
+    { key: 'autoTrain', label: 'Opleidingen zelf starten voor voertuigen die stilstaan (gratis in je eigen academie; personeel is tijdens de les niet inzetbaar; max 1 les per 5 minuten)', def: false },
     { key: 'autoCrew', label: 'Voertuigen zonder personeel zelf bemannen (personeel vast koppelen)', def: true },
     { key: 'autoSanta', label: 'Kerstverzamelaar: verstopte kerstmannen in meldingen zelf zoeken en verzamelen', def: true },
     { key: 'autoAckRadio', label: 'Radiobericht "incident heeft zich uitgebreid" (status 7) zelf op Begrepen zetten', def: true },
@@ -3625,7 +3625,7 @@
         skipUnstaffedPolice: ['Politie/ambu overslaan bij tekort', 'Pure politie- of ambulancemeldingen wachten tot je genoeg eenheden hebt'],
         autoAbandonImpossible: ['Onmogelijke meldingen loslaten', 'Voertuigen terug naar post als je een melding nooit kunt voltooien'],
         completeOnly: ['Alleen als alles vrij is', 'Anders de melding overslaan'],
-        autoTrain: ['Opleidingen zelf starten', 'Start de eerste les uit de wachtrij voor voertuigen die al stilstaan, met vrij personeel van die post (kost credits)'],
+        autoTrain: ['Opleidingen zelf starten', 'Start de eerste les uit de wachtrij voor voertuigen die al stilstaan, met vrij personeel van die post (gratis; het personeel is tijdens de les niet inzetbaar)'],
         autoCrew: ['Voertuigen zelf bemannen', 'Koppelt vrij personeel vast aan politie/ambulance-voertuigen zonder bemanning'],
         autoSanta: ['Kerstmannen verzamelen', 'Zoekt verstopte kerstmannen in je meldingen (medaille Kerstverzamelaar)'],
         autoAckRadio: ['Uitgebreide incidenten bevestigen', 'Radiobericht "Begrepen" zelf indrukken als een brand of incident groter wordt'],
@@ -7017,7 +7017,7 @@ ${rows
           a.href = '#';
           a.className = 'btn btn-xs btn-success';
           a.textContent = 'Nu opleiden';
-          a.title = 'Start deze les met vrij personeel van de aangegeven post (kost credits in het spel)';
+          a.title = 'Start deze les met vrij personeel van de aangegeven post (eigen opleiding: gratis, het personeel is tijdens de les niet inzetbaar)';
           a.addEventListener('click', async (e) => {
             e.preventDefault();
             a.textContent = 'Bezig…';

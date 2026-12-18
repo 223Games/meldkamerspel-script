@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.92.0
+// @version      7.92.1
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -81,7 +81,7 @@
     { key: 'autoSmartDispatch', label: 'Autopiloot: vastgelopen meldingen automatisch oplossen (voertuigen terughalen + alarmeren)', def: true },
     { key: 'skipUnstaffedPolice', label: 'Autopiloot: pure politie-/ambulancemeldingen overslaan zolang je niet genoeg vrije eenheden hebt om ze te vullen', def: true },
     { key: 'autoAbandonImpossible', label: 'Autopiloot: voertuigen terugsturen naar post bij een melding die je nooit kunt voltooien (te groot geworden)', def: true },
-    { key: 'autoTrain', label: 'Opleidingen zelf starten voor voertuigen die stilstaan (kost credits, max 1 les per 5 minuten)', def: false },
+    { key: 'autoTrain', label: 'Opleidingen zelf starten voor voertuigen die stilstaan (gratis in je eigen academie; personeel is tijdens de les niet inzetbaar; max 1 les per 5 minuten)', def: false },
     { key: 'autoCrew', label: 'Voertuigen zonder personeel zelf bemannen (personeel vast koppelen)', def: true },
     { key: 'autoSanta', label: 'Kerstverzamelaar: verstopte kerstmannen in meldingen zelf zoeken en verzamelen', def: true },
     { key: 'autoAckRadio', label: 'Radiobericht "incident heeft zich uitgebreid" (status 7) zelf op Begrepen zetten', def: true },
