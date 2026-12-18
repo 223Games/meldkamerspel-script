@@ -132,7 +132,7 @@
     const queue = [...buildTrainingQueue(collectSpecialists(data, buildings, vehicles), academyState, untrainedExtensionNeeds(data, notOwnedStats())), ...police].sort(
       (a, b) => !!a.running - !!b.running || b.score - a.score
     );
-    return { queue, buildings, vehicles, academyState };
+    return { queue, buildings, vehicles, academyState, data };
   }
 
   async function renderTraining() {
@@ -140,7 +140,7 @@
     wrap.innerHTML = '<em>Opleidingen laden…</em>';
     (async () => {
       try {
-        const { queue, buildings, academyState } = await loadTrainingQueue();
+        const { queue, buildings, vehicles, academyState, data } = await loadTrainingQueue();
         const short = shortPost;
         const open = (url) => (typeof unsafeWindow.lightboxOpen === 'function' ? unsafeWindow.lightboxOpen(url) : window.open(url, '_blank'));
         const when = (ts) => {
@@ -213,6 +213,7 @@
 
         if (!queue.length) {
           wrap.append(Object.assign(document.createElement('small'), { className: 'text-muted', textContent: 'Wachtrij leeg: voor alle bekende specialisten is iemand opgeleid. ✅' }));
+          wrap.append(renderEducationByStation(data, vehicles, buildings));
           return;
         }
         const h = document.createElement('div');
@@ -240,7 +241,7 @@
         foot.className = 'text-muted';
         foot.textContent =
           'Kies bij het starten personeel van de aangegeven post: de opgeleiden kunnen dan direct op hun voertuig worden gekoppeld (zie Herverdelen). Per opleiding kun je maximaal 10 personen tegelijk laten meedoen; tijdens de opleiding zijn zij niet inzetbaar.';
-        wrap.append(foot);
+        wrap.append(foot, renderEducationByStation(data, vehicles, buildings));
       } catch (e) {
         console.error('[MKS→HA] Training queue failed', e);
         wrap.innerHTML = `<div class="alert alert-danger">Opleidingen mislukt: ${escapeHtml(e.message)}</div>`;
