@@ -453,8 +453,8 @@
           act: cc.querySelectorAll('[data-mks-step="now"]').length,
           opt: cc.querySelectorAll('[data-mks-step="later"]').length,
         })),
-        card('advice', '🎓 Personeel dat opgeleid moet worden (brandweer, politie & ambulance)', merged([['🧑‍🚒 Brandweer', await renderTraining()], ['🚓🚑 Politie & ambulance', renderTrainingNeeds(buildings, vehicles)]]), (cc) => ({
-          act: cc.querySelectorAll('[data-mks-train], [data-mks-training="act"]').length,
+        card('advice', '🎓 Personeel dat opgeleid moet worden (brandweer, politie & ambulance)', await renderTraining(), (cc) => ({
+          act: cc.querySelectorAll('[data-mks-training="act"]').length,
           opt: cc.querySelectorAll('[data-mks-training="opt"]').length,
         })),
         ...[

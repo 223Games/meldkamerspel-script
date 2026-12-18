@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.88.1
+// @version      7.89.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -3021,8 +3021,8 @@
           act: cc.querySelectorAll('[data-mks-step="now"]').length,
           opt: cc.querySelectorAll('[data-mks-step="later"]').length,
         })),
-        card('advice', '🎓 Personeel dat opgeleid moet worden (brandweer, politie & ambulance)', merged([['🧑‍🚒 Brandweer', await renderTraining()], ['🚓🚑 Politie & ambulance', renderTrainingNeeds(buildings, vehicles)]]), (cc) => ({
-          act: cc.querySelectorAll('[data-mks-train], [data-mks-training="act"]').length,
+        card('advice', '🎓 Personeel dat opgeleid moet worden (brandweer, politie & ambulance)', await renderTraining(), (cc) => ({
+          act: cc.querySelectorAll('[data-mks-training="act"]').length,
           opt: cc.querySelectorAll('[data-mks-training="opt"]').length,
         })),
         ...[
@@ -6937,7 +6937,19 @@ ${rows
           loadAcademyState(),
         ]);
         data.extensionStats ||= await loadExtensionMissionStats(countFireStations(buildings)).catch(() => ({})); // shared with the plan
-        const queue = buildTrainingQueue(collectSpecialists(data, buildings, vehicles), academyState, untrainedExtensionNeeds(data, notOwnedStats()));
+        await Promise.all([loadPoliceEducation(buildings, vehicles).catch(() => null), loadAcademies(buildings).catch(() => null)]);
+        // One list for fire, police and ambulance: every row is a vehicle you own (or want) that lacks trained people
+        const police = trainingNeeds(buildings, vehicles, policeEducation).map((r) => {
+          const lesson = (academyStates?.[r.item.cat]?.running || []).find((l) => String(l.name).toLowerCase() === r.item.education.toLowerCase());
+          return {
+            cat: r.item.cat, education: r.item.education, vehicle: r.item.label, owned: true, missions: 0, unlocked: r.item.demand,
+            people: r.missing ?? r.need, station: r.building, running: lesson ? { endsAt: lesson.endsAt } : null, days: null,
+            academyNote: academyLine(r.item.cat, academyStates?.[r.item.cat]), noAcademy: !r.academy, score: 3000 + r.item.demand,
+          };
+        });
+        const queue = [...buildTrainingQueue(collectSpecialists(data, buildings, vehicles), academyState, untrainedExtensionNeeds(data, notOwnedStats())), ...police].sort(
+          (a, b) => !!a.running - !!b.running || b.score - a.score
+        );
         const short = shortPost;
         const open = (url) => (typeof unsafeWindow.lightboxOpen === 'function' ? unsafeWindow.lightboxOpen(url) : window.open(url, '_blank'));
         const when = (ts) => {
@@ -6967,6 +6979,10 @@ ${rows
           return a;
         };
 
+        ['police', 'ambulance'].forEach((cat) => {
+          const note = academyLine(cat, academyStates?.[cat]);
+          if (note) line(`${cat === 'police' ? '🚔' : '🚑'} <small>${escapeHtml(note)}</small>`);
+        });
         if (!academyState.academies.length) {
           line('🏫 <b>Nog geen academie.</b> <small>Bouw er een (Brandweer, Academie) om zelf specialisten op te leiden; de wachtrij hieronder staat dan klaar.</small>');
         }
@@ -7004,10 +7020,10 @@ ${rows
             q.unlocked ? `${q.unlocked} meldingstype(s)` : null,
           ].filter(Boolean);
           line(
-            `${q.running ? '▶️' : `<b>${++n}.</b>`} <b>${escapeHtml(q.education)}</b> <small class="text-muted">· voor ${escapeHtml(q.vehicle)}</small><br><small>${
+            `${q.running ? '▶️' : `<b>${++n}.</b>`} ${{ police: '🚓', ambulance: '🚑' }[q.cat] || '🧑‍🚒'} <b>${escapeHtml(q.education)}</b> <small class="text-muted">· voor ${escapeHtml(q.vehicle)}</small><br><small>${
               q.running
                 ? `loopt al, klaar ${when(q.running.endsAt)}`
-                : `${q.days ? `${q.days} dagen · ` : ''}${q.people} personen${q.station ? ` van <b>${short(q.station.caption)}</b>` : ''}${why.length ? ` · ${why.join(' · ')}` : ''}`
+                : `${q.days ? `${q.days} dagen · ` : ''}${q.people} personen${q.station ? ` van <b>${short(q.station.caption)}</b>` : ''}${why.length ? ` · ${why.join(' · ')}` : ''}${q.noAcademy ? ' · ⚠️ geen academie gevonden die dit aanbiedt' : ''}`
             }</small>`,
             q.running ? null : 'opt'
           );
@@ -7972,34 +7988,6 @@ ${rows
           });
       });
     return out.sort((a, b) => (b.missing ?? 99) - (a.missing ?? 99));
-  }
-
-  function renderTrainingNeeds(buildings, vehicles) {
-    const wrap = document.createElement('div');
-    const rows = trainingNeeds(buildings, vehicles, policeEducation);
-    const name = { police: 'Politieacademie', ambulance: 'UMC Academie' };
-    if (!policeEducation) {
-      wrap.innerHTML = '<small class="text-muted">Personeelslijsten worden nog geladen…</small>';
-      return wrap;
-    }
-    if (!rows.length) {
-      wrap.innerHTML = '<small>✅ Voor al je politie-/ambulance-specials is genoeg opgeleid personeel (of in opleiding).</small>';
-      return wrap;
-    }
-    rows.forEach((r) => {
-      const div = document.createElement('div');
-      div.style.marginBottom = '6px';
-      div.dataset.mksTrain = '1';
-      const where = r.academy ? buildings.find((b) => b.building_type === (r.academy === 'police' ? BUILDING.POLICE_ACADEMY : BUILDING.MEDICAL_FACULTY)) : null;
-      const line = r.academy ? academyLine(r.academy, academyStates?.[r.academy]) : '';
-      const gap = r.missing == null ? 'onbekend' : `<b>${r.missing}× opleiden</b>`;
-      div.innerHTML = `<b>${escapeHtml(r.building.caption)}</b>: ${escapeHtml(r.item.education)} <span class="text-muted">(${r.cars}× ${escapeHtml(r.item.label)}, ${r.need} nodig · ${r.trained ?? '?'} opgeleid · ${r.training ?? '?'} in opleiding)</span> → ${gap}<br><small class="text-muted">${
-        r.academy ? `${name[r.academy]}${where ? '' : ': nog niet gebouwd'}${line ? ` · ${escapeHtml(line)}` : ''}` : 'brandweercursus: geen academie gevonden die dit voor dit bureau aanbiedt'
-      }</small>`;
-      if (where) div.append(linkButton('Academie', open(`/buildings/${where.id}`)));
-      wrap.append(div);
-    });
-    return wrap;
   }
   /* ------------------------------------------------------------------ */
   /* Police / ambulance buildings: naming, auto-rename, auto-hire        */

@@ -122,7 +122,19 @@
           loadAcademyState(),
         ]);
         data.extensionStats ||= await loadExtensionMissionStats(countFireStations(buildings)).catch(() => ({})); // shared with the plan
-        const queue = buildTrainingQueue(collectSpecialists(data, buildings, vehicles), academyState, untrainedExtensionNeeds(data, notOwnedStats()));
+        await Promise.all([loadPoliceEducation(buildings, vehicles).catch(() => null), loadAcademies(buildings).catch(() => null)]);
+        // One list for fire, police and ambulance: every row is a vehicle you own (or want) that lacks trained people
+        const police = trainingNeeds(buildings, vehicles, policeEducation).map((r) => {
+          const lesson = (academyStates?.[r.item.cat]?.running || []).find((l) => String(l.name).toLowerCase() === r.item.education.toLowerCase());
+          return {
+            cat: r.item.cat, education: r.item.education, vehicle: r.item.label, owned: true, missions: 0, unlocked: r.item.demand,
+            people: r.missing ?? r.need, station: r.building, running: lesson ? { endsAt: lesson.endsAt } : null, days: null,
+            academyNote: academyLine(r.item.cat, academyStates?.[r.item.cat]), noAcademy: !r.academy, score: 3000 + r.item.demand,
+          };
+        });
+        const queue = [...buildTrainingQueue(collectSpecialists(data, buildings, vehicles), academyState, untrainedExtensionNeeds(data, notOwnedStats())), ...police].sort(
+          (a, b) => !!a.running - !!b.running || b.score - a.score
+        );
         const short = shortPost;
         const open = (url) => (typeof unsafeWindow.lightboxOpen === 'function' ? unsafeWindow.lightboxOpen(url) : window.open(url, '_blank'));
         const when = (ts) => {
@@ -152,6 +164,10 @@
           return a;
         };
 
+        ['police', 'ambulance'].forEach((cat) => {
+          const note = academyLine(cat, academyStates?.[cat]);
+          if (note) line(`${cat === 'police' ? '🚔' : '🚑'} <small>${escapeHtml(note)}</small>`);
+        });
         if (!academyState.academies.length) {
           line('🏫 <b>Nog geen academie.</b> <small>Bouw er een (Brandweer, Academie) om zelf specialisten op te leiden; de wachtrij hieronder staat dan klaar.</small>');
         }
@@ -189,10 +205,10 @@
             q.unlocked ? `${q.unlocked} meldingstype(s)` : null,
           ].filter(Boolean);
           line(
-            `${q.running ? '▶️' : `<b>${++n}.</b>`} <b>${escapeHtml(q.education)}</b> <small class="text-muted">· voor ${escapeHtml(q.vehicle)}</small><br><small>${
+            `${q.running ? '▶️' : `<b>${++n}.</b>`} ${{ police: '🚓', ambulance: '🚑' }[q.cat] || '🧑‍🚒'} <b>${escapeHtml(q.education)}</b> <small class="text-muted">· voor ${escapeHtml(q.vehicle)}</small><br><small>${
               q.running
                 ? `loopt al, klaar ${when(q.running.endsAt)}`
-                : `${q.days ? `${q.days} dagen · ` : ''}${q.people} personen${q.station ? ` van <b>${short(q.station.caption)}</b>` : ''}${why.length ? ` · ${why.join(' · ')}` : ''}`
+                : `${q.days ? `${q.days} dagen · ` : ''}${q.people} personen${q.station ? ` van <b>${short(q.station.caption)}</b>` : ''}${why.length ? ` · ${why.join(' · ')}` : ''}${q.noAcademy ? ' · ⚠️ geen academie gevonden die dit aanbiedt' : ''}`
             }</small>`,
             q.running ? null : 'opt'
           );

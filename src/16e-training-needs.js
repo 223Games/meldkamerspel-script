@@ -28,31 +28,3 @@
       });
     return out.sort((a, b) => (b.missing ?? 99) - (a.missing ?? 99));
   }
-
-  function renderTrainingNeeds(buildings, vehicles) {
-    const wrap = document.createElement('div');
-    const rows = trainingNeeds(buildings, vehicles, policeEducation);
-    const name = { police: 'Politieacademie', ambulance: 'UMC Academie' };
-    if (!policeEducation) {
-      wrap.innerHTML = '<small class="text-muted">Personeelslijsten worden nog geladen…</small>';
-      return wrap;
-    }
-    if (!rows.length) {
-      wrap.innerHTML = '<small>✅ Voor al je politie-/ambulance-specials is genoeg opgeleid personeel (of in opleiding).</small>';
-      return wrap;
-    }
-    rows.forEach((r) => {
-      const div = document.createElement('div');
-      div.style.marginBottom = '6px';
-      div.dataset.mksTrain = '1';
-      const where = r.academy ? buildings.find((b) => b.building_type === (r.academy === 'police' ? BUILDING.POLICE_ACADEMY : BUILDING.MEDICAL_FACULTY)) : null;
-      const line = r.academy ? academyLine(r.academy, academyStates?.[r.academy]) : '';
-      const gap = r.missing == null ? 'onbekend' : `<b>${r.missing}× opleiden</b>`;
-      div.innerHTML = `<b>${escapeHtml(r.building.caption)}</b>: ${escapeHtml(r.item.education)} <span class="text-muted">(${r.cars}× ${escapeHtml(r.item.label)}, ${r.need} nodig · ${r.trained ?? '?'} opgeleid · ${r.training ?? '?'} in opleiding)</span> → ${gap}<br><small class="text-muted">${
-        r.academy ? `${name[r.academy]}${where ? '' : ': nog niet gebouwd'}${line ? ` · ${escapeHtml(line)}` : ''}` : 'brandweercursus: geen academie gevonden die dit voor dit bureau aanbiedt'
-      }</small>`;
-      if (where) div.append(linkButton('Academie', open(`/buildings/${where.id}`)));
-      wrap.append(div);
-    });
-    return wrap;
-  }
