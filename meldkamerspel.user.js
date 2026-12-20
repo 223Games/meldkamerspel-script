@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      8.4.6
+// @version      8.5.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -8731,19 +8731,37 @@ ${rows
       const m7 = stats7[k]?.missions || 0;
       if (m7 >= (SHORTAGE_MIN_BY_KIND[k] || SHORTAGE_MIN_WAITING) && m7 > (waiting[k] || 0)) waiting[k] = m7;
     });
+    const stations = buildings.filter((b) => b.building_type === BUILDING.FIRE || b.building_type === BUILDING.FIRE_SMALL);
+    const freeSlotsOf = (b) => Math.max(0, (b.level || 0) + 1 - vehicles.filter((v) => v.building_id === b.id).length);
+    const parking = {
+      stations,
+      free: stations.reduce((n, b) => n + freeSlotsOf(b), 0),
+      withFree: [...stations].sort((x, y) => freeSlotsOf(y) - freeSlotsOf(x))[0],
+      levelHost: [...stations].filter((b) => !b.small_building && (b.level || 0) < 23).sort((x, y) => (x.level || 0) - (y.level || 0))[0],
+      levelsUsed: 0,
+    };
     return Object.entries(waiting)
       .filter(([k, n]) => n >= (SHORTAGE_MIN_BY_KIND[k] || SHORTAGE_MIN_WAITING) && n > (owned[k] || 0))
       .map(([k, n]) => {
         const extra = Math.min(SHORTAGE_MAX_EXTRA, n - (owned[k] || 0));
         const label = DISPATCH_CATEGORIES[k]?.label || k;
-        const home = vehicles.find((v) => vehicleCategories(v).includes(k));
-        const host = buildings.find((b) => b.id === (home && stationOf(home))) || buildings.find((b) => b.building_type === BUILDING.FIRE);
+        // Parking is shared by all steps: free slots are used up in plan order, then one station levels up (100.000 per level)
+        const levelsNeeded = Math.max(0, extra - parking.free);
+        parking.free = Math.max(0, parking.free - extra);
+        const host = parking.withFree && freeSlotsOf(parking.withFree) > 0 && levelsNeeded === 0 ? parking.withFree : parking.levelHost || parking.stations[0];
+        const levelHost = parking.levelHost;
+        let levelCost = 0;
+        for (let i = 0; i < levelsNeeded && levelHost; i++) levelCost += levelStepPrice((levelHost.level || 0) + parking.levelsUsed + i);
+        parking.levelsUsed += levelsNeeded;
+        const levelNote = levelsNeeded && levelHost
+          ? ` · ⚠️ alle kazernes zitten vol: eerst ${levelsNeeded}× level omhoog op ${shortPost(levelHost.caption)} (level ${(levelHost.level || 0) + parking.levelsUsed - levelsNeeded} → ${(levelHost.level || 0) + parking.levelsUsed}, ${formatCredits(levelCost)})`
+          : '';
         return {
           tier: 1, kind: 'special', key: 'fire', shortage: true, icon: '🚨', title: `Tekort ${label}`, b: host,
-          value: 20 + 8 * n + Math.min(40, (locked[k] || 0) / 2), cost: extra * SHORTAGE_PRICE[k],
-          action: `${extra} extra ${label} kopen`,
-          why: `${n} meldingen (open of de laatste 7 dagen) misten een ${label} en je hebt er ${owned[k] || 0}: ${locked[k] || 0} voertuigen staan daardoor vast · ${formatCredits(SHORTAGE_PRICE[k])} per stuk · ${SHORTAGE_TRAINING[k] ? `🎓 ${SHORTAGE_TRAINING[k]}: eerst personeel opleiden` : (k === 'diver_trailer' ? '🔗 aanhanger: hangt achter een WO of TS 8/9, geen eigen bemanning' : '👷 geen speciale opleiding nodig')}`,
-          url: host ? `/buildings/${host.id}/vehicles/new` : '/',
+          value: 20 + 8 * n + Math.min(40, (locked[k] || 0) / 2), cost: extra * SHORTAGE_PRICE[k] + levelCost,
+          action: `${extra} extra ${label} kopen${levelsNeeded ? ` (+ ${levelsNeeded}× kazerne uitbouwen)` : ''}`,
+          why: `${n} meldingen (open of de laatste 7 dagen) misten een ${label} en je hebt er ${owned[k] || 0}: ${locked[k] || 0} voertuigen staan daardoor vast · ${formatCredits(SHORTAGE_PRICE[k])} per stuk · ${SHORTAGE_TRAINING[k] ? `🎓 ${SHORTAGE_TRAINING[k]}: eerst personeel opleiden` : (k === 'diver_trailer' ? '🔗 aanhanger: hangt achter een WO of TS 8/9, geen eigen bemanning' : '👷 geen speciale opleiding nodig')}${levelNote}`,
+          url: host ? (levelsNeeded ? `/buildings/${host.id}/expand` : `/buildings/${host.id}/vehicles/new`) : '/',
         };
       });
   }

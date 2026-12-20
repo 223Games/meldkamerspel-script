@@ -404,10 +404,11 @@ const checks = {
   shortage: (() => {
     const vs = [{ id: 1, vehicle_type: 19, building_id: 9 }, { id: 2, vehicle_type: 19, building_id: 9 }, { id: 3, fms_real: 4, target_id: 'm1', vehicle_type: 17 }];
     const mk = (id) => ({ id, state: 'red', missing: { missing: { mobile_command_vehicles: 1 }, unknown: [] } });
-    const bs = [{ id: 9, building_type: 0, caption: 'BRW 09-01' }];
+    const bs = [{ id: 9, building_type: 0, caption: 'BRW 09-01', level: 5 }];
+    const full = w.__mks.shortageSteps([mk('m1'), mk('m2'), mk('m3'), mk('m4'), mk('m5')], vs, [{ id: 9, building_type: 0, caption: 'BRW 09-01', level: 1 }]);
     const none = w.__mks.shortageSteps([mk('m1'), mk('m2')], vs, bs);
     const s = w.__mks.shortageSteps([mk('m1'), mk('m2'), mk('m3'), mk('m4'), mk('m5')], vs, bs);
-    return none.length === 0 && s.length === 1 && /3 extra HOvD/.test(s[0].action) && s[0].cost === 3 * 25500 && s[0].url === '/buildings/9/vehicles/new';
+    return none.length === 0 && s.length === 1 && /3 extra HOvD/.test(s[0].action) && s[0].cost === 3 * 25500 && s[0].url === '/buildings/9/vehicles/new' && full.length === 1 && full[0].cost > 3 * 25500 && /uitbouwen/.test(full[0].action) && /vol/.test(full[0].why) && full[0].url === '/buildings/9/expand';
   })(),
   trainingNeeds: (() => {
     const b = [{ id: 5, building_type: 3, caption: 'AWB 09-124' }, { id: 6, building_type: 3, caption: 'AWB 09-125' }];
