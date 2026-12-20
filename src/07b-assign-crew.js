@@ -39,7 +39,9 @@
     if (!setting('autoCrew')) return 0;
     const res = await assignCrewToCars(() => {}, true);
     if (res.cars) activityNote('Bemanning', `${res.people} mensen gekoppeld aan ${res.cars} voertuigen${res.short.length ? ` · geen personeel voor ${res.short.length}` : ''}`);
-    return res.cars;
+    // Every other new vehicle (fire, specials with a known education): right education first, topped up with untrained people
+    const extra = await autoCrewNewVehicles().catch((e) => (log('crew new vehicles', e), 0));
+    return res.cars + extra;
   }
 
   async function assignCrewToCars(onProgress = () => {}, respectCooldown = false) {

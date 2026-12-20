@@ -2,7 +2,7 @@
 const { JSDOM } = require('jsdom');
 const path = require('path');
 const code = require('fs').readFileSync(path.join(__dirname, '..', 'meldkamerspel.user.js'), 'utf8');
-const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { demandOverview, frequencyWeights, shortageOverview, shortageLabel, educationByStation, parseCoursePicker, parseSchoolingPeople, courseFormBody, trainingNeeds, shortageSteps, rarityBonuses, parseAcademyPage, academyLine, santaClaimLinks, parseCrewPage, carsWithoutCrew, selectVehicles, vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, planSurplusRedirects, vehicleCategories, pickPrisonerLinks, isEscalated, missionValue, planFireRenames, learnSuffixes, missionPriority, sceneCounts, applyUrgency, initActivityBar, trackedInterval, activityNote, activityTasks, isUnstaffedPoliceMission, planAbandon, hopelessMissionIds, specialistHome, specialistReadiness, expansionSteps, hospitalLevelSteps, parseHospitalLoad, parseLevelOptions, stationExtensionNeeded, extensionForVehicle, policeAmbulanceSpecials, academySteps, educationAt, educationState, setPoliceEducation: (v) => { policeEducation = v; }, NON_FIRE_MISSING, parseNextLevelPrice, escalationAckButtons, renderUnitSpecialists, renderCostOverview };\n})();');
+const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { demandOverview, frequencyWeights, shortageOverview, shortageLabel, educationByStation, parseCoursePicker, parseSchoolingPeople, courseFormBody, trainingNeeds, shortageSteps, rarityBonuses, parseAcademyPage, academyLine, santaClaimLinks, parseCrewPage, carsWithoutCrew, selectVehicles, vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, planSurplusRedirects, planPostCrew, vehicleCategories, pickPrisonerLinks, isEscalated, missionValue, planFireRenames, learnSuffixes, missionPriority, sceneCounts, applyUrgency, initActivityBar, trackedInterval, activityNote, activityTasks, isUnstaffedPoliceMission, planAbandon, hopelessMissionIds, specialistHome, specialistReadiness, expansionSteps, hospitalLevelSteps, parseHospitalLoad, parseLevelOptions, stationExtensionNeeded, extensionForVehicle, policeAmbulanceSpecials, academySteps, educationAt, educationState, setPoliceEducation: (v) => { policeEducation = v; }, NON_FIRE_MISSING, parseNextLevelPrice, escalationAckButtons, renderUnitSpecialists, renderCostOverview };\n})();');
 if (body === code) throw new Error('footer not found');
 const w = new JSDOM('<div id="mission_list"></div>', { url: 'https://www.meldkamerspel.com/', runScripts: 'outside-only' }).window;
 Object.assign(w, { GM_getValue: (k, d) => d, GM_setValue: () => {}, GM_registerMenuCommand: () => {}, GM_xmlhttpRequest: () => {}, unsafeWindow: w });
@@ -116,6 +116,19 @@ const surIn = { missions: surMissions, enabledBuildings: new Set([1]), types: su
 const surOk = w.__mks.planSurplusRedirects({ ...surIn, vehicles: [surVeh(1, 1), surVeh(2, 1), surVeh(3, 1), surVeh(4, 2)] });
 const surNone = w.__mks.planSurplusRedirects({ ...surIn, vehicles: [surVeh(1, 1), surVeh(2, 1), surVeh(4, 2)] }); // no surplus: nothing moves
 const surPatients = w.__mks.planSurplusRedirects({ ...surIn, vehicles: [surVeh(1, 1), surVeh(2, 1), surVeh(3, 1), surVeh(4, 2)], patientMissions: new Set(['1']) });
+// Crew plan: specialist vehicle gets the educated person, the rest is filled with untrained people, then 1 reserve
+const cp = (o) => w.__mks.planPostCrew({
+  people: [
+    { id: 'A', name: 'A', keys: ['x'], boundVehicleId: null }, { id: 'B', name: 'B', keys: [], boundVehicleId: null },
+    { id: 'C', name: 'C', keys: [], boundVehicleId: null }, { id: 'D', name: 'D', keys: [], boundVehicleId: null },
+    { id: 'E', name: 'E', keys: [], boundVehicleId: null, status: 'In opleiding' },
+  ],
+  vehicles: [{ id: 1, caption: 'Spec', base: 2, max: 3, key: 'x' }, { id: 2, caption: 'Gewoon', base: 1, max: 2, key: null }],
+  ...o,
+});
+const cpA = cp({});
+const cpNone = cp({ reserve: 0 });
+const cpKeep = w.__mks.planPostCrew({ people: [{ id: 'A', name: 'A', keys: [], boundVehicleId: 2 }, { id: 'B', name: 'B', keys: [], boundVehicleId: null }], vehicles: [{ id: 1, caption: 'V1', base: 1, max: 1, key: null }, { id: 2, caption: 'V2', base: 1, max: 1, key: null }], restructure: false, reserve: 0 });
 const pdoc = new w.DOMParser().parseFromString('<a href="/missions/1/gefangene/entlassen?vehicle_id=2">Arrestant vrijlaten</a>', 'text/html');
 const pdoc2 = new w.DOMParser().parseFromString('<a href="/vehicles/2/gefangene/9">Cel</a><a href="/missions/1/gefangene/entlassen?vehicle_id=2">x</a>', 'text/html');
 const pl = w.__mks.pickPrisonerLinks(pdoc);
@@ -332,6 +345,7 @@ const checks = {
   pickHospital: w.__mks.pickHospitalLink(hospDoc) === '/vehicles/1/patient/4',
   pickOwnHospital: w.__mks.pickHospitalLink(hospDoc, new Set(['1'])) === '/vehicles/1/patient/1' && w.__mks.pickHospitalLink(hospDoc, new Set(['2'])) === '/vehicles/1/patient/4',
   surplusRedirect: surOk.length === 1 && surOk[0].target.id === '2' && surOk[0].vehicles.length === 1 && surOk[0].vehicles[0].fromId === '1' && surNone.length === 0 && surPatients.length === 0,
+  crewPlan: cpA.steps.length === 4 && cpA.steps.find((s) => s.personId === 'A').to === 1 && !cpA.steps.some((s) => s.personId === 'E') && cpA.perVehicle.every((v) => v.short === 0) && cpNone.steps.length === 3 && cpKeep.steps.length === 1 && cpKeep.steps[0].personId === 'B' && cpKeep.steps[0].to === 1,
   mergePlans: mp.map((x) => x.kind).join() === 'exp-car,vehicle,exp-level,station',
   stuckGuide: sg.length === 6 && !sg[0].ok && sg[0].fixes[0].url === '/buildings/3/active' && !sg[2].ok && /14 patiënten wacht/.test(sg[2].detail) && /Tekort: 12/.test(sg[2].detail) && !sg[3].ok && /3× Redvoertuig/.test(sg[4].detail) && !sg[5].ok,
   staffingStatus: ss.length === 2 && ss[0].b.id === 1 && ss[0].short && ss[0].missing === 4 && ss[1].b.id === 2 && !ss[1].short && ss[1].missing === 1,
