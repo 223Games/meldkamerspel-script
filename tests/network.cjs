@@ -2,11 +2,11 @@
 const { JSDOM } = require('jsdom');
 const path = require('path');
 const code = require('fs').readFileSync(path.join(__dirname, '..', 'meldkamerspel.user.js'), 'utf8');
-const expose = 'window.__mks = { fetchJson, resilientFetch, assignCrewToCars, startTraining, isNewerVersion, versionFromSource, sessionLost };\n})();';
+const expose = 'window.__mks = { syncNow, pruneById, fetchJson, resilientFetch, assignCrewToCars, startTraining, isNewerVersion, versionFromSource, sessionLost };\n})();';
 const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, `\n${expose}`);
 if (body === code) throw new Error('footer not found');
 const w = new JSDOM('<meta name="csrf-token" content="tok"><div id="mission_list"></div>', { url: 'https://www.meldkamerspel.com/', runScripts: 'outside-only' }).window;
-Object.assign(w, { GM_getValue: (k, d) => d, GM_setValue: () => {}, GM_registerMenuCommand: () => {}, GM_xmlhttpRequest: () => {}, unsafeWindow: w });
+Object.assign(w, { GM_getValue: (k, d) => ({ syncToken: 'tok', syncGistId: 'g1' })[k] ?? d, GM_setValue: () => {}, GM_registerMenuCommand: () => {}, GM_xmlhttpRequest: (o) => w.__xhr(o), unsafeWindow: w });
 w.eval('const GM_getValue=window.GM_getValue,GM_setValue=window.GM_setValue,GM_registerMenuCommand=window.GM_registerMenuCommand,GM_xmlhttpRequest=window.GM_xmlhttpRequest,unsafeWindow=window;' + body);
 
 const res = (status, text = '', extra = {}) => ({ status, ok: status >= 200 && status < 300, text: async () => text, json: async () => JSON.parse(text || 'null'), redirected: false, url: '', ...extra });
@@ -62,7 +62,23 @@ const table = (rows) => `<table id="personal_table">${rows.map(([id, name, statu
   const post = calls.find((c) => c.method === 'POST');
   checks.startsCourse = out.ok && out.people === 2 && /personal_ids%5B%5D=2&personal_ids%5B%5D=4/.test(post?.body || '') && /authenticity_token=form-token/.test(post.body) && /education_select=mass_casualty%3A18/.test(post.body);
 
-  // 5. versions
+  // 5. sync: a gist file the API returns truncated is read in full from raw_url; old mission logs are pruned
+  const bigDoc = { v: 1, devices: { other: { name: 'Mac', ts: Date.now(), data: { mks_shortage_v1: { old: { ts: Date.now() - 90 * 86400e3 }, fresh: { ts: Date.now() } } } } } };
+  const fullText = JSON.stringify(bigDoc);
+  const xhrCalls = [];
+  w.__xhr = (o) => {
+    xhrCalls.push(`${o.method} ${o.url}`);
+    const reply = (status, responseText) => setTimeout(() => o.onload({ status, responseText }), 0);
+    if (o.url.endsWith('/gists/g1') && o.method === 'GET') reply(200, JSON.stringify({ files: { 'meldkamerspel-sync.json': { truncated: true, content: fullText.slice(0, 40), raw_url: 'https://gist.githubusercontent.com/raw/x' } } }));
+    else if (o.url.includes('gist.githubusercontent.com')) reply(200, fullText);
+    else if (o.method === 'PATCH') reply(200, '{}');
+    else reply(404, '');
+  };
+  const sync = await w.__mks.syncNow();
+  const merged = JSON.parse(w.localStorage.getItem('mks_shortage_v1') || '{}');
+  checks.syncTruncated = sync?.ok === true && xhrCalls.some((c) => c.includes('gist.githubusercontent.com')) && 'fresh' in merged && !('old' in merged);
+
+  // 6. versions
   checks.versionCompare = w.__mks.isNewerVersion('7.10.0', '7.9.5') && !w.__mks.isNewerVersion('7.9.5', '7.10.0') && !w.__mks.isNewerVersion('7.9.5', '7.9.5') && w.__mks.versionFromSource('// @version      7.91.0\n') === '7.91.0';
 
   console.log(checks);

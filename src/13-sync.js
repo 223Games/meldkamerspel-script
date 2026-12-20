@@ -77,6 +77,32 @@
     );
   }
 
+  /** Plain GET through Tampermonkey (the raw file of a gist the API returned truncated). */
+  function githubText(url, token) {
+    return new Promise((resolve, reject) =>
+      GM_xmlhttpRequest({
+        method: 'GET',
+        url,
+        headers: { Authorization: `Bearer ${token}` },
+        onload: (res) => (res.status >= 200 && res.status < 300 ? resolve(res.responseText || '') : reject(new Error(`GitHub ${res.status}`))),
+        onerror: () => reject(new Error('GitHub niet bereikbaar')),
+      })
+    );
+  }
+
+  /** The API cuts files over 1 MB short (`truncated`): then the full text comes from raw_url. */
+  async function gistFileText(file, token) {
+    if (!file) return '';
+    return file.truncated && file.raw_url ? githubText(file.raw_url, token) : file.content || '';
+  }
+
+  const SYNC_MAX_AGE = 45 * 86400e3; // mission logs older than this are dropped, so the file cannot grow without end
+
+  /** Drops entries of an id-keyed log whose `ts` is older than the limit (entries without a time stay). Pure. */
+  function pruneById(map = {}, maxAge = SYNC_MAX_AGE, now = Date.now()) {
+    return Object.fromEntries(Object.entries(map).filter(([, e]) => !e?.ts || now - e.ts < maxAge));
+  }
+
   /* ---------- merging ---------- */
 
   /** Logs keyed by mission id: union; same mission on two devices → highest counts, earliest time. */
@@ -98,7 +124,7 @@
         at: mine.at || entry.at || null,
       };
     });
-    return out;
+    return pruneById(out);
   }
 
   /** Event lists ({ ts, … }): union without exact duplicates, sorted, last 30 days. */
@@ -181,15 +207,21 @@
       let doc = { v: 1, devices: {} };
       if (id) {
         const gist = await githubApi('GET', `/gists/${id}`, token);
-        const file = gist.files?.[SYNC_FILE];
-        if (file?.content) doc = JSON.parse(file.content);
+        const text = await gistFileText(gist.files?.[SYNC_FILE], token);
+        try {
+          if (text) doc = JSON.parse(text);
+        } catch (e) {
+          // A damaged file must not block syncing for good: start over, every device uploads its own data again
+          console.warn('[MKS→HA] Sync file unreadable, starting a fresh one', e);
+          doc = { v: 1, devices: {} };
+        }
       }
       applyRemote(doc.devices, self);
 
       const data = {};
       Object.keys(SYNC_KEYS).forEach((key) => {
         const value = lsRead(key, null);
-        if (value !== null) data[key] = value;
+        if (value !== null) data[key] = SYNC_KEYS[key] === 'byId' ? pruneById(value) : value;
       });
       doc.devices = { ...(doc.devices || {}), [self]: { name: syncDeviceName(), ts: Date.now(), data } };
       const body = { files: { [SYNC_FILE]: { content: JSON.stringify(doc) } } };
