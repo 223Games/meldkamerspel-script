@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      8.5.0
+// @version      8.5.1
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -4536,7 +4536,8 @@
     if (building.building_type === BUILDING.FIRE) {
       const info = typeInfo[v.vehicle_type];
       if (!info) return null;
-      const max = v.max_personnel_override || info.maxCrew || 1;
+      if (!v.max_personnel_override && !info.maxCrew) return null; // trailers (VIA, RIA, WOA…) have no crew: nobody can be bound
+      const max = v.max_personnel_override || info.maxCrew;
       const key = info.education ? keyOf(info.education) : null;
       if (info.education && !key) return null; // education unknown: leave it to the specialist plan
       return { id: v.id, caption: v.caption, base: Math.min(max, info.minCrew > 0 ? info.minCrew : max), max, key };

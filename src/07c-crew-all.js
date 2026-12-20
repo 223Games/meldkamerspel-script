@@ -92,7 +92,8 @@
     if (building.building_type === BUILDING.FIRE) {
       const info = typeInfo[v.vehicle_type];
       if (!info) return null;
-      const max = v.max_personnel_override || info.maxCrew || 1;
+      if (!v.max_personnel_override && !info.maxCrew) return null; // trailers (VIA, RIA, WOA…) have no crew: nobody can be bound
+      const max = v.max_personnel_override || info.maxCrew;
       const key = info.education ? keyOf(info.education) : null;
       if (info.education && !key) return null; // education unknown: leave it to the specialist plan
       return { id: v.id, caption: v.caption, base: Math.min(max, info.minCrew > 0 ? info.minCrew : max), max, key };
