@@ -541,7 +541,7 @@
       const contended = m.urgent > 0 ? new Set() : scarce;
       tried += 1;
       const result = await alarmMissionInBackground(m.id, contended).catch((e) => (log('auto alarm', m.id, e), 'error'));
-      smartRetryAt.set(m.id, Date.now() + (m.urgent > 0 && result !== 'sent' ? 0.5 : result === 'sent' ? 2 : result === 'partial' ? 1 : 3) * 60e3);
+      smartRetryAt.set(m.id, Date.now() + (m.urgent > 0 && result !== 'sent' ? 0.5 : result === 'sent' ? 2 : result === 'partial' ? 1 : result === 'nothing' ? 10 : 3) * 60e3);
       if (result !== 'sent') note(m, result === 'partial' ? 'deels gealarmeerd' : result === 'error' ? 'fout bij alarmeren' : result === 'nothing' ? 'niets te sturen (geen alarmeerformulier of niets nodig)' : `niet compleet: mist ${(smartShortReason.get(m.id) || []).map((k) => DISPATCH_CATEGORIES[k]?.label || k).join(', ')}`);
       if (result === 'incomplete') (smartShortReason.get(m.id) || []).forEach((k) => (blocked[k] = (blocked[k] || 0) + 1));
       if (result === 'sent' || result === 'partial') {

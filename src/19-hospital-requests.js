@@ -63,8 +63,13 @@
       headers: { 'X-CSRF-Token': csrf, 'X-Requested-With': 'XMLHttpRequest' },
     });
     // Check the result instead of assuming: is the vehicle still waiting?
-    const after = (await fetchJson('/api/vehicles', { fresh: true })).find((x) => x.id === vehicle.id);
-    const done = res.ok && after?.fms_real !== FMS.RADIO_REQUEST;
+    // The game needs a moment to update the status: look a few times before calling it failed
+    let done = false;
+    for (let i = 0; i < 4 && res.ok && !done; i += 1) {
+      await new Promise((r) => setTimeout(r, i ? 1500 : 800));
+      const after = (await fetchJson('/api/vehicles', { fresh: true })).find((x) => x.id === vehicle.id);
+      done = after?.fms_real !== FMS.RADIO_REQUEST;
+    }
     log(links.cell ? 'cell chosen for' : 'prisoner released for', vehicle.caption, href, res.status, done);
     activityNote('Ziekenhuis/cel', `${vehicle.caption}: ${done ? (links.cell ? 'cel gekozen' : 'arrestant vrijgelaten') : `mislukt (HTTP ${res.status}), nog in wacht`} (${formatClock(Date.now())})`);
     if (!done) return;

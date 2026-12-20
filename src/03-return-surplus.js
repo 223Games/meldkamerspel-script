@@ -72,6 +72,7 @@
           return;
         }
         if (!isOwn(row)) return;
+        if (keys.includes('ambulances')) return; // ambulances drive to patients the game's missing text does not count: never recalled
         if (isQueuedRow(row)) return; // queued vehicle (busy elsewhere): never touched, the player decides
         const link = backLink(row);
         if (link) surplus.push({ row, link });

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      8.1.0
+// @version      8.1.1
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -618,6 +618,7 @@
           return;
         }
         if (!isOwn(row)) return;
+        if (keys.includes('ambulances')) return; // ambulances drive to patients the game's missing text does not count: never recalled
         if (isQueuedRow(row)) return; // queued vehicle (busy elsewhere): never touched, the player decides
         const link = backLink(row);
         if (link) surplus.push({ row, link });
@@ -8775,8 +8776,13 @@ ${rows
       headers: { 'X-CSRF-Token': csrf, 'X-Requested-With': 'XMLHttpRequest' },
     });
     // Check the result instead of assuming: is the vehicle still waiting?
-    const after = (await fetchJson('/api/vehicles', { fresh: true })).find((x) => x.id === vehicle.id);
-    const done = res.ok && after?.fms_real !== FMS.RADIO_REQUEST;
+    // The game needs a moment to update the status: look a few times before calling it failed
+    let done = false;
+    for (let i = 0; i < 4 && res.ok && !done; i += 1) {
+      await new Promise((r) => setTimeout(r, i ? 1500 : 800));
+      const after = (await fetchJson('/api/vehicles', { fresh: true })).find((x) => x.id === vehicle.id);
+      done = after?.fms_real !== FMS.RADIO_REQUEST;
+    }
     log(links.cell ? 'cell chosen for' : 'prisoner released for', vehicle.caption, href, res.status, done);
     activityNote('Ziekenhuis/cel', `${vehicle.caption}: ${done ? (links.cell ? 'cel gekozen' : 'arrestant vrijgelaten') : `mislukt (HTTP ${res.status}), nog in wacht`} (${formatClock(Date.now())})`);
     if (!done) return;
@@ -9634,7 +9640,7 @@ ${rows
       const contended = m.urgent > 0 ? new Set() : scarce;
       tried += 1;
       const result = await alarmMissionInBackground(m.id, contended).catch((e) => (log('auto alarm', m.id, e), 'error'));
-      smartRetryAt.set(m.id, Date.now() + (m.urgent > 0 && result !== 'sent' ? 0.5 : result === 'sent' ? 2 : result === 'partial' ? 1 : 3) * 60e3);
+      smartRetryAt.set(m.id, Date.now() + (m.urgent > 0 && result !== 'sent' ? 0.5 : result === 'sent' ? 2 : result === 'partial' ? 1 : result === 'nothing' ? 10 : 3) * 60e3);
       if (result !== 'sent') note(m, result === 'partial' ? 'deels gealarmeerd' : result === 'error' ? 'fout bij alarmeren' : result === 'nothing' ? 'niets te sturen (geen alarmeerformulier of niets nodig)' : `niet compleet: mist ${(smartShortReason.get(m.id) || []).map((k) => DISPATCH_CATEGORIES[k]?.label || k).join(', ')}`);
       if (result === 'incomplete') (smartShortReason.get(m.id) || []).forEach((k) => (blocked[k] = (blocked[k] || 0) + 1));
       if (result === 'sent' || result === 'partial') {
