@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.97.0
+// @version      7.98.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -7652,7 +7652,9 @@ ${rows
     select.addEventListener('change', () => apply(select.value === '' ? -1 : Number(select.value)));
     // Buildings with one fixed real place (hospital, academies): pick the type, name and a pin hint
     const preSingle = storage.get('preselect_expansion');
-    const single = preSingle && !typeSelect.value ? SINGLE_SPOT_BUILDS()[preSingle.typeId] : null;
+    let single = preSingle && !typeSelect.value ? SINGLE_SPOT_BUILDS()[preSingle.typeId] : null;
+    const pickedHospital = single && HOSPITAL_SPOTS.find((h) => h.name === preSingle.name);
+    if (pickedHospital) single = { ...single, spot: pickedHospital, buildingName: pickedHospital.name };
     if (single) {
       storage.set('preselect_expansion', null);
       typeSelect.value = String(preSingle.typeId);
@@ -7677,9 +7679,24 @@ ${rows
 
   const HOSPITAL_PRICE = 200000; // build menu, Dec 2026
   const HOSPITAL_SPOT = { name: 'UMC Utrecht', addr: 'Heidelberglaan 100, Utrecht' };
+  /** Real hospitals with an SEH in the VRU, in build order (key = word that identifies an owned one by its name). */
+  const HOSPITAL_SPOTS = [
+    { key: 'umc', ...HOSPITAL_SPOT },
+    { key: 'diakonessen', name: 'Diakonessenhuis Utrecht', addr: 'Bosboomstraat 1, Utrecht' },
+    { key: 'antonius', name: 'St. Antonius Ziekenhuis Nieuwegein', addr: 'Koekoekslaan 1, Nieuwegein' },
+    { key: 'meander', name: 'Meander Medisch Centrum Amersfoort', addr: 'Maatweg 3, Amersfoort' },
+  ];
+  const HOSPITAL_EXTRA_MAX = 3;
+  /** Real hospitals you do not own yet (an owned one with an unknown name uses up the first free place). Pure. */
+  function missingHospitals(buildings) {
+    const owned = buildings.filter((b) => b.building_type === BUILDING.HOSPITAL);
+    const rest = HOSPITAL_SPOTS.filter((h) => !owned.some((b) => String(b.caption || '').toLowerCase().includes(h.key)));
+    const unknown = owned.filter((b) => !HOSPITAL_SPOTS.some((h) => String(b.caption || '').toLowerCase().includes(h.key))).length;
+    return rest.slice(unknown);
+  }
   /** typeId -> how the build form helps with buildings that have one fixed real place. */
   const SINGLE_SPOT_BUILDS = () => ({
-    [BUILDING.HOSPITAL]: { icon: '🏥', spot: HOSPITAL_SPOT, buildingName: HOSPITAL_SPOT.name, note: 'Een eigen ziekenhuis bij Utrecht scheelt je ambulances elke rit tientallen kilometers.' },
+    [BUILDING.HOSPITAL]: { icon: '🏥', spot: HOSPITAL_SPOT, buildingName: HOSPITAL_SPOT.name, note: 'Een eigen ziekenhuis scheelt je ambulances elke rit tientallen kilometers.' },
     ...Object.fromEntries(
       ACADEMY_BUILDS.map((a) => [a.typeId, { icon: a.icon, spot: a.spot, buildingName: a.buildingName, note: 'Hier leid je de politie- of ambulance-opleidingen zelf op, zonder wachtrij van het team.' }]),
     ),
@@ -7726,16 +7743,21 @@ ${rows
           steps.push({ tier: s.key === 'me' ? 4 : 3, kind: 'build', value: valueOf(s.key, 'build') * (extra ? 0.5 : 1), key: s.key, cost: s.price + EXPANSION_CAR_PRICE, icon: s.key === 'ambulance' ? '🚑' : '🚔', title: expansionBuildingName(s.key, sp), action: `bouwen (${formatCredits(s.price)}) + eerste auto`, why: `${extra ? '➕ extra bureau/post boven je doel: meer dekking, nog niet nodig · ' : ''}${sp.addr.replace(/\s*\(.*\)/, '')} · ${sp.calls || ''}`, typeId: s.typeId, spot: sp });
         }),
       );
-    // No own hospital: every patient drives to a team hospital 35-50 km away, so ambulances stay busy for over an hour
-    if (!buildings.some((b) => b.building_type === BUILDING.HOSPITAL)) {
-      const spot = HOSPITAL_SPOT;
-      steps.push({
-        tier: 3, kind: 'build', key: 'hospital', value: 10 + Math.min(50, (waiting.patients || 0) * 3), cost: HOSPITAL_PRICE, icon: '🏥',
-        title: `Ziekenhuis ${spot.name}`, action: `bouwen (${formatCredits(HOSPITAL_PRICE)})`,
-        why: 'geen eigen ziekenhuis: patiënten rijden nu 35-50 km naar het AMC; dit maakt elke ambulance veel sneller weer vrij',
-        typeId: 2, spot,
+    // Every patient needs a hospital bed: too few hospitals means ambulances queue at the one you have or drive 35-50 km
+    const hospitals = buildings.filter((b) => b.building_type === BUILDING.HOSPITAL).length;
+    const posts = buildings.filter((b) => b.building_type === BUILDING.AMBULANCE_STATION || b.building_type === BUILDING.AMBULANCE_POST).length;
+    missingHospitals(buildings)
+      .slice(0, hospitals ? HOSPITAL_EXTRA_MAX : 1)
+      .forEach((spot, i) => {
+        steps.push({
+          tier: 3, kind: 'build', key: 'hospital', value: (hospitals ? 8 + Math.min(30, posts * 2) : 10 + Math.min(50, (waiting.patients || 0) * 3)) - i, cost: HOSPITAL_PRICE, icon: '🏥',
+          title: `Ziekenhuis ${spot.name}`, action: `bouwen (${formatCredits(HOSPITAL_PRICE)})`,
+          why: hospitals
+            ? `meer patiëntopslag: je hebt ${hospitals} ziekenhuis${hospitals > 1 ? 'zen' : ''} voor ${posts} ambulanceposten · ${spot.addr}`
+            : 'geen eigen ziekenhuis: patiënten rijden nu 35-50 km naar het AMC; dit maakt elke ambulance veel sneller weer vrij',
+          typeId: 2, spot,
+        });
       });
-    }
     steps.push(...policeAmbulanceSpecials(buildings, vehicles).steps);
     steps.push(...academySteps(buildings));
     const order = (a, b) => a.tier - b.tier || Number(!!a.crewShort) - Number(!!b.crewShort) || (a.key === b.key ? 0 : a.key === 'police' ? -1 : 1) || a.cost - b.cost;
