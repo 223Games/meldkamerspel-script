@@ -49,6 +49,32 @@
   }
 
   /**
+   * Unbinds up to `need` reserve people of a post (beyond the base crew of their vehicle, not yet trained in this course,
+   * not in a course) so a course can take them. Returns the freed person ids. Side effects: crew bindings change.
+   */
+  async function freeReservePeople(station, courseValue, schoolingPeople, need) {
+    const key = String(courseValue).split(':')[0];
+    const data = await loadCrewData(new Set([station.id]));
+    const people = data.peopleOf(data.posts[0] || station) || [];
+    const eligible = new Set(schoolingPeople.filter((p) => !p.trained && !p.inCourse).map((p) => p.id));
+    const freed = [];
+    for (const v of data.vehicles.filter((x) => x.building_id === station.id)) {
+      const spec = crewSpecOf(v, station, data.typeInfo, data.keyOf);
+      if (!spec) continue;
+      const crew = people.filter((p) => p.boundVehicleId === v.id);
+      // reserve = people beyond the base crew; those with the education the vehicle needs stay
+      const spare = crew.filter((p) => eligible.has(String(p.id)) && !(spec.key && p.keys.includes(spec.key)));
+      const extra = Math.max(0, crew.length - spec.base);
+      for (const p of spare.slice(0, extra)) {
+        if (freed.length >= need) return freed;
+        await unbindPerson(v.id, p.id);
+        freed.push(String(p.id));
+      }
+    }
+    return freed;
+  }
+
+  /**
    * Starts the course for one queue row: finds the academy that offers it for this post (classroom free), picks free
    * staff of the post and posts the form. Returns { ok, text }. Side effects: a course starts (costs credits in the game).
    */
@@ -61,8 +87,14 @@
       const course = parseCoursePicker(doc).find((c) => c.name.toLowerCase() === q.education.toLowerCase());
       if (!course || !academyHosts(doc).has(station.id)) continue;
       const people = parseSchoolingPeople(await fetchDoc(`/buildings/${station.id}/schooling_personal_select`), course.value);
-      const pick = people.filter((p) => p.free).slice(0, Math.min(MAX_COURSE_PEOPLE, Math.max(1, q.people || 1)));
-      if (!pick.length) return { ok: false, text: `geen vrij personeel op ${shortPost(station.caption)} (iedereen is al opgeleid, in een les of aan een voertuig gebonden)` };
+      const wanted = Math.min(MAX_COURSE_PEOPLE, Math.max(1, q.people || 1));
+      const pick = people.filter((p) => p.free).slice(0, wanted);
+      if (pick.length < wanted) {
+        // Not enough free staff: take reserve people (bound beyond the base crew of their vehicle) off their vehicle first
+        const freed = await freeReservePeople(station, course.value, people, wanted - pick.length).catch((e) => { log('reserve vrijmaken mislukt', e); return []; });
+        freed.forEach((id) => { const p = people.find((x) => x.id === String(id)); if (p && !pick.includes(p)) pick.push(p); });
+      }
+      if (!pick.length) return { ok: false, text: `geen vrij personeel op ${shortPost(station.caption)} (iedereen is al opgeleid, in een les of nodig voor de basisbezetting van een voertuig)` };
       const token = doc.querySelector('form[action$="/education"] input[name="authenticity_token"]')?.value || document.querySelector('meta[name="csrf-token"]')?.content || '';
       const res = await fetch(`/buildings/${a.id}/education`, {
         method: 'POST',

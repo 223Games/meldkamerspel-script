@@ -61,7 +61,7 @@
   /** Every "Kosten: X Credits - N Coins. Uitbouwen naar level L" option of an expand page: [{ level, cost }]. Pure. */
   const parseLevelOptions = (html) => {
     const text = String(html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-    return [...text.matchAll(/Kosten: ([\d.]+) Credits(?:\s*-\s*[\d.]+ Coins)?[.\s]*Uitbouwen naar level (\d+)/gi)].map((m) => ({ cost: Number(m[1].replace(/\./g, '')), level: Number(m[2]) }));
+    return [...text.matchAll(/Kosten: ([\d.]+) Credits(?:\s*-\s*[\d.]+ Coins)?[.\s]*Uitbouwen naar level:? ?(\d+)/gi)].map((m) => ({ cost: Number(m[1].replace(/\./g, '')), level: Number(m[2]) }));
   };
   /** "Er zijn 14 patiënten in het ziekenhuis of onderweg … maximaal 14 patiënten opnemen" of a hospital page. Pure. */
   const parseHospitalLoad = (html) => {
