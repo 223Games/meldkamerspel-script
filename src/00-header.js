@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.99.4
+// @version      8.0.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -76,7 +76,7 @@
     { key: 'dispatchAssist', label: 'Alarmeerhulp in meldingsvenster', def: true, needsReload: true },
     { key: 'eventPriority', label: 'Evenementmeldingen bovenaan de prioriteiten en werklijst', def: true },
     { key: 'worklist', label: 'Werklijst: "Alarmeren → volgende uit mijn lijst"', def: false },
-    { key: 'completeOnly', label: 'Alleen alarmeren als ALLE benodigde voertuigen vrij zijn, anders melding overslaan', def: false },
+    { key: 'completeOnly', label: 'Alleen compleet alarmeren (vrije voertuigen + overtollige voertuigen van andere meldingen doorsturen)', def: false },
     { key: 'autoAlarm', label: 'Autopiloot: meldingen zelf alarmeren (beste opbrengst eerst, alleen als alles vrij is)', def: true },
     { key: 'autoSmartDispatch', label: 'Autopiloot: vastgelopen meldingen automatisch oplossen (voertuigen terughalen + alarmeren)', def: true },
     { key: 'skipUnstaffedPolice', label: 'Autopiloot: pure politie-/ambulancemeldingen overslaan zolang je niet genoeg vrije eenheden hebt om ze te vullen', def: true },

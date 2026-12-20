@@ -196,6 +196,119 @@
     return suggestions;
   }
 
+  /** What a mission asks for in total per category (from its type's requirements, ignoring what is already there). */
+  function totalNeeds(mission, types) {
+    const type = types?.[mission.typeId];
+    const needs = {};
+    Object.entries(type?.r || {}).forEach(([rawKey, count]) => {
+      if (NON_VEHICLE_KEYS.test(rawKey)) return;
+      const key = canonicalRequirementKey(rawKey);
+      const chance = type.c?.[rawKey];
+      if (!DISPATCH_CATEGORIES[key] || (chance !== undefined && chance < CONFIG.minChance)) return;
+      needs[key] = (needs[key] || 0) + count;
+    });
+    return needs;
+  }
+
+  /**
+   * Two layers of "can be completed":
+   *  layer 1 = completable from free vehicles alone (the autopilot alarms those as before, best-paying first and
+   *            claiming the free vehicles first);
+   *  layer 2 = completable with the free vehicles that are left PLUS surplus vehicles: vehicles driving to / standing at
+   *            a mission that stays complete without them (more of a kind there than its type asks for).
+   * A donor mission therefore never loses anything and never becomes dependent on a redirect itself, so there are no
+   * chains; a layer-2 mission never donates. Returns suggestions shaped like planRecalls (target + vehicles to send on). Pure.
+   */
+  function planSurplusRedirects({ missions, vehicles, enabledBuildings, types, credits = {}, patientMissions = new Set() }) {
+    const usable = (v) => !enabledBuildings || enabledBuildings.has(v.building_id);
+    const owned = new Set(vehicles.flatMap((v) => vehicleCategories(v)));
+    const free = {};
+    vehicles.filter((v) => FREE_FMS.has(v.fms_real) && isStaffed(v) && usable(v)).forEach((v) => vehicleCategories(v).forEach((k) => (free[k] = (free[k] || 0) + 1)));
+    const there = {}; // missionId -> category -> vehicles driving or on scene
+    vehicles
+      .filter((v) => (v.fms_real === FMS.DRIVING || v.fms_real === FMS.AT_MISSION) && v.target_id)
+      .forEach((v) => vehicleCategories(v).forEach((k) => {
+        const m = (there[String(v.target_id)] ||= {});
+        m[k] = (m[k] || 0) + 1;
+      }));
+    const scene = sceneCounts(vehicles);
+    const hopelessSet = hopelessMissionIds(missions, vehicles, types);
+    const gapOf = (m, pool) => {
+      const out = {};
+      Object.entries(missionNeeds(m, types)).forEach(([k, n]) => {
+        const have = m.missing ? 0 : there[m.id]?.[k] || 0; // the game's missing text already counts vehicles there
+        const gap = n - have - (pool[k] || 0);
+        if (gap > 0 && owned.has(k)) out[k] = gap;
+      });
+      return out;
+    };
+    const byPriority = [...missions].filter((m) => m.state !== 'green' && !hopelessSet.has(m.id)).sort((a, b) => missionPriority(b, credits, scene) - missionPriority(a, credits, scene));
+    // Layer 1 claims its free vehicles first
+    const pool = { ...free };
+    const layer2 = [];
+    byPriority.forEach((m) => {
+      const gap = gapOf(m, pool);
+      if (!Object.keys(gap).length) {
+        Object.entries(missionNeeds(m, types)).forEach(([k, n]) => (pool[k] = Math.max(0, (pool[k] || 0) - n)));
+      } else layer2.push({ m, gap });
+    });
+    // Surplus per donor mission and category
+    const surplus = {};
+    missions.forEach((m) => {
+      const total = totalNeeds(m, types);
+      if (!Object.keys(total).length) return;
+      const missingNow = m.missing?.missing || {};
+      Object.entries(there[m.id] || {}).forEach(([k, n]) => {
+        if (!(k in total) || missingNow[k] > 0) return;
+        const extra = n - total[k];
+        if (extra > 0) (surplus[m.id] ||= {})[k] = extra;
+      });
+    });
+    const missionById = new Map(missions.map((m) => [m.id, m]));
+    const usedVehicles = new Set();
+    const suggestions = [];
+    layer2.forEach(({ m: target }) => {
+      const gaps = gapOf(target, pool);
+      if (!Object.keys(gaps).length) return;
+      const picks = [];
+      const spent = {}; // donor mission -> category -> surplus used in this suggestion
+      const ok = Object.entries(gaps).every(([cat, need]) => {
+        const cands = vehicles
+          .filter((v) => (v.fms_real === FMS.DRIVING || v.fms_real === FMS.AT_MISSION) && v.target_id && String(v.target_id) !== target.id && !usedVehicles.has(v.id) && !picks.some((p) => p.v.id === v.id) && vehicleCategories(v).includes(cat) && usable(v))
+          .filter((v) => !patientMissions.has(String(v.target_id)) && !(v.fms_real === FMS.AT_MISSION && vehicleCategories(v).includes('ambulances')))
+          .filter((v) => {
+            const left = surplus[String(v.target_id)];
+            return left && vehicleCategories(v).every((k) => !(k in left) ? !(totalNeeds(missionById.get(String(v.target_id)) || {}, types)[k] > 0) : left[k] - (spent[String(v.target_id)]?.[k] || 0) > 0);
+          })
+          .sort((a, b) => (a.fms_real === FMS.DRIVING ? 0 : 1) - (b.fms_real === FMS.DRIVING ? 0 : 1));
+        const chosen = [];
+        for (const v of cands) {
+          if (chosen.length >= need) break;
+          const d = String(v.target_id);
+          const left = surplus[d];
+          if (!vehicleCategories(v).every((k) => !(k in left) || left[k] - (spent[d]?.[k] || 0) > 0)) continue;
+          vehicleCategories(v).forEach((k) => k in left && ((spent[d] ||= {})[k] = (spent[d][k] || 0) + 1));
+          chosen.push(v);
+        }
+        if (chosen.length < need) return false;
+        chosen.forEach((v) => picks.push({ v, cat }));
+        return true;
+      });
+      if (!ok || !picks.length) return;
+      picks.forEach(({ v }) => usedVehicles.add(v.id));
+      suggestions.push({
+        target,
+        vehicles: picks.map(({ v }) => {
+          const from = missionById.get(String(v.target_id));
+          return { id: v.id, caption: v.caption, atScene: v.fms_real === FMS.AT_MISSION, fromId: from.id, fromCaption: from.caption, fromStuckOn: [] };
+        }),
+        category: picks[0].cat,
+        surplus: true,
+      });
+    });
+    return suggestions;
+  }
+
   /**
    * Missions that can never be completed: they need more of a kind than you own in total (an escalation to a bigger
    * incident, or a type that wants 3 VEB while you have 2). Kinds you own none of are ignored (nothing to wait for). Pure.
@@ -469,7 +582,7 @@
       if (!missionRows.some((m) => m.state !== 'green')) return;
       const [vehicles, buildings, types, credits] = await Promise.all([fetchJson('/api/vehicles'), fetchJson('/api/buildings'), loadMissionTypes(), loadMissionCredits()]);
       refreshRarity(missionRows, vehicles, types);
-      const plans = !setting('autoSmartDispatch') ? [] : planRecalls({
+      const recallInput = {
         missions: missionRows,
         vehicles,
         enabledBuildings: new Set(buildings.filter((b) => b.enabled !== false).map((b) => b.id)),
@@ -480,9 +593,11 @@
             .filter((e) => (e.querySelector('[id^=mission_patients_]')?.textContent || '').trim())
             .map((e) => e.getAttribute('mission_id')),
         ),
-      })
+      };
+      // Layer 2 (surplus vehicles from missions that stay complete) goes after the stuck-mission recalls
+      const plans = (!setting('autoSmartDispatch') ? [] : [...planRecalls(recallInput), ...planSurplusRedirects(recallInput)])
         .filter((p) => !smartRecent(`t${p.target.id}`) && p.vehicles.every((v) => !smartRecent(v.id)))
-        .slice(0, 2);
+        .slice(0, 3);
       for (const plan of plans) {
         smartTouched.set(`t${plan.target.id}`, Date.now());
         let sent = 0;

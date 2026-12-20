@@ -92,6 +92,37 @@
     showToast(`↩️ Terug naar post (${escapeHtml(title)}, ${reason}): ${returned.map(escapeHtml).join(', ')}`);
   }
 
+  const surplusSweepSeen = new Map(); // missionId -> "driving:onScene" of the last check
+
+  /**
+   * Constant check: every missions with own vehicles both DRIVING and ON SCENE is looked at (the game only shows what is
+   * really missing once someone is there), so surplus vehicles go back at once instead of waiting for the mission to turn
+   * green. A mission is only re-read when its numbers changed. At most `maxChecks` page reads per round.
+   */
+  async function sweepSurplusVehicles(maxChecks = 6) {
+    if (!CONFIG.autoReturnSurplus) return;
+    const vehicles = await fetchJson('/api/vehicles');
+    const driving = {};
+    const scene = {};
+    vehicles.forEach((v) => {
+      if (!v.target_id) return;
+      const id = String(v.target_id);
+      if (v.fms_real === FMS.DRIVING) driving[id] = (driving[id] || 0) + 1;
+      else if (v.fms_real === FMS.AT_MISSION) scene[id] = (scene[id] || 0) + 1;
+    });
+    const ids = Object.keys(driving).filter((id) => scene[id]);
+    [...surplusSweepSeen.keys()].filter((id) => !ids.includes(id)).forEach((id) => surplusSweepSeen.delete(id));
+    let checked = 0;
+    for (const id of ids) {
+      const signature = `${driving[id]}:${scene[id]}`;
+      if (surplusSweepSeen.get(id) === signature) continue;
+      if (checked >= maxChecks) break;
+      checked += 1;
+      surplusSweepSeen.set(id, signature);
+      await returnSurplusVehicles(id).catch((e) => log('surplus sweep', id, e));
+    }
+  }
+
   /** Presses a "Retour post" link like the game's own button (return=mission_js answers with a small script). */
   function followBackLink(link) {
     const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
