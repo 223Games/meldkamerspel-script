@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      8.3.0
+// @version      8.3.1
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -3191,7 +3191,7 @@
         card('staff', '👥 Tekorten & werving (brandweer, politie, ambulance)', renderHiring(buildings.filter((b) => STAFFED_BUILDINGS.includes(b.building_type)), staffingStatus(buildings, vehicles)), (cc) => ({
           act: buttons(cc, (t) => /^\d+ dagen werven$/.test(t)).length,
         })),
-        card('staff', '🔀 Herverdelen & personeel', merged([['Voertuigen & personeel herverdelen', await renderRedistribution()], ...personnelParts]), (cc) => ({
+        card('staff', '🔀 Herverdelen & personeel', merged([['Voertuigen & personeel herverdelen', await renderRedistribution()], ['👷 Vast personeel op alle voertuigen (brandweer, politie, ambulance)', crewAllCard()], ...personnelParts]), (cc) => ({
           act: buttons(cc, (t) => /^(Hernoem|Verplaats|Koppel)/.test(t)).length,
         })),
       );
@@ -3230,7 +3230,7 @@
       return renderSettingsGrouped();
     }
 
-    const buttons = (cc, test) => [...cc.querySelectorAll('a.btn')].filter((a) => test(a.textContent.trim()));
+    const buttons = (cc, test) => [...cc.querySelectorAll('a.btn:not(.mks-manual-go)')].filter((a) => test(a.textContent.trim()));
 
     /**
      * Collapsible card. `count(content)` returns { act, opt }: act = things to do now (red badge), opt = possible next
@@ -4328,6 +4328,7 @@
         },
         'btn-warning'
       );
+      go.classList.add('mks-manual-go'); // a standing tool, not a to-do: keep it out of the card's action badge
       manual.firstElementChild.append(go);
       [from, to, trained].forEach((x) => x.addEventListener('change', update));
       update();

@@ -478,6 +478,7 @@
         },
         'btn-warning'
       );
+      go.classList.add('mks-manual-go'); // a standing tool, not a to-do: keep it out of the card's action badge
       manual.firstElementChild.append(go);
       [from, to, trained].forEach((x) => x.addEventListener('change', update));
       update();

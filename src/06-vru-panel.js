@@ -491,7 +491,7 @@
         card('staff', '👥 Tekorten & werving (brandweer, politie, ambulance)', renderHiring(buildings.filter((b) => STAFFED_BUILDINGS.includes(b.building_type)), staffingStatus(buildings, vehicles)), (cc) => ({
           act: buttons(cc, (t) => /^\d+ dagen werven$/.test(t)).length,
         })),
-        card('staff', '🔀 Herverdelen & personeel', merged([['Voertuigen & personeel herverdelen', await renderRedistribution()], ...personnelParts]), (cc) => ({
+        card('staff', '🔀 Herverdelen & personeel', merged([['Voertuigen & personeel herverdelen', await renderRedistribution()], ['👷 Vast personeel op alle voertuigen (brandweer, politie, ambulance)', crewAllCard()], ...personnelParts]), (cc) => ({
           act: buttons(cc, (t) => /^(Hernoem|Verplaats|Koppel)/.test(t)).length,
         })),
       );
@@ -530,7 +530,7 @@
       return renderSettingsGrouped();
     }
 
-    const buttons = (cc, test) => [...cc.querySelectorAll('a.btn')].filter((a) => test(a.textContent.trim()));
+    const buttons = (cc, test) => [...cc.querySelectorAll('a.btn:not(.mks-manual-go)')].filter((a) => test(a.textContent.trim()));
 
     /**
      * Collapsible card. `count(content)` returns { act, opt }: act = things to do now (red badge), opt = possible next
