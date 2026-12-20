@@ -37,6 +37,9 @@
     const vehicleMissing = requirementEls.find((el) => el.getAttribute('data-requirement-type') === 'vehicles');
     const { missing, unknown } = vehicleMissing ? parseMissingVehicles(vehicleMissing.textContent) : { missing: {}, unknown: [] };
     if (unknown.length) return log('Surplus check: unknown missing items, leaving vehicles', missionId, unknown);
+    // "Nothing missing" only means the mission is complete when the game itself shows it green. While it is yellow/red the
+    // page can list nothing missing although the vehicles still driving ARE the ones it needs (seen 17:58, 6 vehicles recalled in error).
+    if (!Object.keys(missing).length && !document.querySelector(`#mission_panel_${missionId}.mission_panel_green`)) return;
 
     // Arrival time: the row holds no countdown text, only registerVehicleTimer(vehicleId, startMs, arrivalMs)
     const arrival = (row) => {

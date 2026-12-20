@@ -206,6 +206,7 @@
         const best = gains.sort((x, y) => x.gain - y.gain)[0]; // one level at a time: small, quick upgrade whenever the SEH is full
         if (!best) return null;
         const full = load && load.patients >= load.max;
+        if (load?.max && load.patients / load.max < 0.7) return null; // plenty of room: no extra beds needed yet
         const fill = load?.max ? Math.min(1, load.patients / load.max) : 0.5;
         return {
           tier: 2, kind: 'level', key: 'hospital', icon: '🏥', title: b.caption.trim(), b, cost: best.cost,

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      8.4.0
+// @version      8.4.1
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -592,6 +592,9 @@
     const vehicleMissing = requirementEls.find((el) => el.getAttribute('data-requirement-type') === 'vehicles');
     const { missing, unknown } = vehicleMissing ? parseMissingVehicles(vehicleMissing.textContent) : { missing: {}, unknown: [] };
     if (unknown.length) return log('Surplus check: unknown missing items, leaving vehicles', missionId, unknown);
+    // "Nothing missing" only means the mission is complete when the game itself shows it green. While it is yellow/red the
+    // page can list nothing missing although the vehicles still driving ARE the ones it needs (seen 17:58, 6 vehicles recalled in error).
+    if (!Object.keys(missing).length && !document.querySelector(`#mission_panel_${missionId}.mission_panel_green`)) return;
 
     // Arrival time: the row holds no countdown text, only registerVehicleTimer(vehicleId, startMs, arrivalMs)
     const arrival = (row) => {
@@ -4555,6 +4558,7 @@
   }
 
   /** Plan for all posts: [{ building, plan }]. Pure given the loaded data. */
+  const crewBadPeople = new Map(); // personId -> until: people the vehicle's assignment page does not offer (sick, away, in transit); skipped for an hour
   function planAllCrews(data, options = {}) {
     return data.posts
       .map((building) => {
@@ -4563,7 +4567,8 @@
           .map((v) => crewSpecOf(v, building, data.typeInfo, data.keyOf))
           .filter(Boolean);
         if (!vehicles.length) return null;
-        return { building, plan: planPostCrew({ people: data.peopleOf(building), vehicles, ...options }) };
+        const people = data.peopleOf(building).filter((p) => (crewBadPeople.get(String(p.id)) || 0) < Date.now());
+        return { building, plan: planPostCrew({ people, vehicles, ...options }) };
       })
       .filter(Boolean);
   }
@@ -4579,6 +4584,7 @@
         if (s.to != null) await bindPerson(s.to, s.personId);
       } catch (e) {
         failed += 1;
+        if (/niet gevonden/.test(String(e.message || e))) crewBadPeople.set(String(s.personId), Date.now() + 3600e3);
         log('crew step failed', s.name, e);
       }
       done += 1;
@@ -8158,6 +8164,7 @@ ${rows
         const best = gains.sort((x, y) => x.gain - y.gain)[0]; // one level at a time: small, quick upgrade whenever the SEH is full
         if (!best) return null;
         const full = load && load.patients >= load.max;
+        if (load?.max && load.patients / load.max < 0.7) return null; // plenty of room: no extra beds needed yet
         const fill = load?.max ? Math.min(1, load.patients / load.max) : 0.5;
         return {
           tier: 2, kind: 'level', key: 'hospital', icon: '🏥', title: b.caption.trim(), b, cost: best.cost,

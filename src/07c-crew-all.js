@@ -116,6 +116,7 @@
   }
 
   /** Plan for all posts: [{ building, plan }]. Pure given the loaded data. */
+  const crewBadPeople = new Map(); // personId -> until: people the vehicle's assignment page does not offer (sick, away, in transit); skipped for an hour
   function planAllCrews(data, options = {}) {
     return data.posts
       .map((building) => {
@@ -124,7 +125,8 @@
           .map((v) => crewSpecOf(v, building, data.typeInfo, data.keyOf))
           .filter(Boolean);
         if (!vehicles.length) return null;
-        return { building, plan: planPostCrew({ people: data.peopleOf(building), vehicles, ...options }) };
+        const people = data.peopleOf(building).filter((p) => (crewBadPeople.get(String(p.id)) || 0) < Date.now());
+        return { building, plan: planPostCrew({ people, vehicles, ...options }) };
       })
       .filter(Boolean);
   }
@@ -140,6 +142,7 @@
         if (s.to != null) await bindPerson(s.to, s.personId);
       } catch (e) {
         failed += 1;
+        if (/niet gevonden/.test(String(e.message || e))) crewBadPeople.set(String(s.personId), Date.now() + 3600e3);
         log('crew step failed', s.name, e);
       }
       done += 1;
