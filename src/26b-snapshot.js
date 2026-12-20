@@ -36,6 +36,32 @@
     );
   }
 
+  /** "📋 Logboek kopiëren": the last 300 log lines (autopilot, returns, crew, errors) as text to paste in the chat. */
+  function logButton() {
+    const a = document.createElement('a');
+    a.href = '#';
+    a.className = 'btn btn-xs btn-default';
+    a.style.cssText = 'margin:0 6px 8px 0';
+    a.textContent = '📜 Logboek kopiëren';
+    a.addEventListener('click', async (e) => {
+      e.preventDefault();
+      const text = logBuffer.join('\n') || '(nog niets gelogd)';
+      await navigator.clipboard?.writeText(text).catch(() => {});
+      const box = document.createElement('textarea');
+      box.readOnly = true;
+      box.value = text;
+      box.style.cssText = 'display:block;width:100%;height:140px;font-size:11px';
+      a.parentNode.querySelector('textarea.mks-log')?.remove();
+      box.className = 'mks-log';
+      a.parentNode.append(box);
+      box.select();
+      a.textContent = `📜 ${logBuffer.length} regels gekopieerd: plak ze in de chat`;
+    });
+    const wrap = document.createElement('div');
+    wrap.append(a);
+    return wrap;
+  }
+
   function snapshotButton(c, planNode) {
     const a = document.createElement('a');
     a.href = '#';

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      8.0.0
+// @version      8.1.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -69,7 +69,31 @@
     debug: GM_getValue('opt_debug', false), // true = log every step to the browser console (F12)
   };
 
-  const log = (...args) => CONFIG.debug && console.log('[MKS→HA]', ...args);
+  // Rolling log (last 300 lines, kept in memory and in Tampermonkey storage) so it can be copied from the Advies tab
+  const logBuffer = (() => {
+    try {
+      return JSON.parse(GM_getValue('mks_log', '[]'));
+    } catch (e) {
+      return [];
+    }
+  })();
+  let logSaved = 0;
+  const logLine = (text) => {
+    logBuffer.push(`${new Date().toLocaleTimeString('nl-NL')} ${String(text).slice(0, 400)}`);
+    if (logBuffer.length > 300) logBuffer.splice(0, logBuffer.length - 300);
+    if (Date.now() - logSaved > 15e3) {
+      logSaved = Date.now();
+      try {
+        GM_setValue('mks_log', JSON.stringify(logBuffer));
+      } catch (e) {
+        /* storage full: keep in memory only */
+      }
+    }
+  };
+  const log = (...args) => {
+    logLine(args.map((a) => (a instanceof Error ? a.message : typeof a === 'object' ? JSON.stringify(a) : String(a))).join(' '));
+    if (CONFIG.debug) console.log('[MKS→HA]', ...args);
+  };
 
   /** On/off switches (Tampermonkey storage, per browser). `needsReload`: only read when the page starts. */
   const SETTINGS = [
@@ -3076,6 +3100,7 @@
       body.append(
         staffNote,
         snapshotButton(c, planNode),
+        logButton(),
         card('advice', '🧭 Groeiplan: één budget, meeste afgeronde meldingen per credit eerst', planNode, (cc) => ({
           act: cc.querySelectorAll('[data-mks-step="now"]').length,
           opt: cc.querySelectorAll('[data-mks-step="later"]').length,
@@ -9729,6 +9754,7 @@ ${rows
   /** Lets a running task leave a short result line for the bar ("Brand B gealarmeerd"). */
   function activityNote(name, text) {
     const task = activityTasks.get(name);
+    if (task && task.note !== text) logLine(`[${name}] ${text}`);
     if (task) task.note = text;
   }
 
@@ -10014,6 +10040,32 @@ ${rows
       null,
       1,
     );
+  }
+
+  /** "📋 Logboek kopiëren": the last 300 log lines (autopilot, returns, crew, errors) as text to paste in the chat. */
+  function logButton() {
+    const a = document.createElement('a');
+    a.href = '#';
+    a.className = 'btn btn-xs btn-default';
+    a.style.cssText = 'margin:0 6px 8px 0';
+    a.textContent = '📜 Logboek kopiëren';
+    a.addEventListener('click', async (e) => {
+      e.preventDefault();
+      const text = logBuffer.join('\n') || '(nog niets gelogd)';
+      await navigator.clipboard?.writeText(text).catch(() => {});
+      const box = document.createElement('textarea');
+      box.readOnly = true;
+      box.value = text;
+      box.style.cssText = 'display:block;width:100%;height:140px;font-size:11px';
+      a.parentNode.querySelector('textarea.mks-log')?.remove();
+      box.className = 'mks-log';
+      a.parentNode.append(box);
+      box.select();
+      a.textContent = `📜 ${logBuffer.length} regels gekopieerd: plak ze in de chat`;
+    });
+    const wrap = document.createElement('div');
+    wrap.append(a);
+    return wrap;
   }
 
   function snapshotButton(c, planNode) {

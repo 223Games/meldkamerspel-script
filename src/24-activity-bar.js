@@ -11,6 +11,7 @@
   /** Lets a running task leave a short result line for the bar ("Brand B gealarmeerd"). */
   function activityNote(name, text) {
     const task = activityTasks.get(name);
+    if (task && task.note !== text) logLine(`[${name}] ${text}`);
     if (task) task.note = text;
   }
 

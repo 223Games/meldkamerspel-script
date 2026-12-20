@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      8.0.0
+// @version      8.1.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -69,7 +69,31 @@
     debug: GM_getValue('opt_debug', false), // true = log every step to the browser console (F12)
   };
 
-  const log = (...args) => CONFIG.debug && console.log('[MKS→HA]', ...args);
+  // Rolling log (last 300 lines, kept in memory and in Tampermonkey storage) so it can be copied from the Advies tab
+  const logBuffer = (() => {
+    try {
+      return JSON.parse(GM_getValue('mks_log', '[]'));
+    } catch (e) {
+      return [];
+    }
+  })();
+  let logSaved = 0;
+  const logLine = (text) => {
+    logBuffer.push(`${new Date().toLocaleTimeString('nl-NL')} ${String(text).slice(0, 400)}`);
+    if (logBuffer.length > 300) logBuffer.splice(0, logBuffer.length - 300);
+    if (Date.now() - logSaved > 15e3) {
+      logSaved = Date.now();
+      try {
+        GM_setValue('mks_log', JSON.stringify(logBuffer));
+      } catch (e) {
+        /* storage full: keep in memory only */
+      }
+    }
+  };
+  const log = (...args) => {
+    logLine(args.map((a) => (a instanceof Error ? a.message : typeof a === 'object' ? JSON.stringify(a) : String(a))).join(' '));
+    if (CONFIG.debug) console.log('[MKS→HA]', ...args);
+  };
 
   /** On/off switches (Tampermonkey storage, per browser). `needsReload`: only read when the page starts. */
   const SETTINGS = [
