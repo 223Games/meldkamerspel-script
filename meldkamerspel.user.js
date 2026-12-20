@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.99.1
+// @version      7.99.2
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -7707,8 +7707,7 @@ ${rows
   const HOSPITAL_EXTRA_MAX = 3;
   /**
    * Level-up steps for your own hospitals (more beds). `info` = { buildingId: { options: [{ level, cost }], load: { patients, max } } }
-   * as read from each hospital's expand and detail page. Takes the option with the cheapest price per level (the game sells
-   * several levels at once for less); a full emergency department (patients >= max) makes the step much more valuable. Pure.
+   * as read from each hospital's expand and detail page. Takes the next single level (cheap, repeat when needed); a full emergency department (patients >= max) makes the step much more valuable. Pure.
    */
   function hospitalLevelSteps(buildings, info) {
     return buildings
@@ -7716,7 +7715,7 @@ ${rows
       .map((b) => {
         const { options = [], load } = info[b.id] || {};
         const gains = options.map((o) => ({ ...o, gain: o.level - (b.level || 0) })).filter((o) => o.gain > 0 && o.cost > 0);
-        const best = gains.sort((x, y) => x.cost / x.gain - y.cost / y.gain)[0];
+        const best = gains.sort((x, y) => x.gain - y.gain)[0]; // one level at a time: small, quick upgrade whenever the SEH is full
         if (!best) return null;
         const full = load && load.patients >= load.max;
         const fill = load?.max ? Math.min(1, load.patients / load.max) : 0.5;
