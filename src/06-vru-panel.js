@@ -405,6 +405,7 @@
       costNode.prepend(assignCrewButton());
       body.append(
         staffNote,
+        snapshotButton(c, planNode),
         card('advice', '🧭 Groeiplan: één budget, meeste afgeronde meldingen per credit eerst', planNode, (cc) => ({
           act: cc.querySelectorAll('[data-mks-step="now"]').length,
           opt: cc.querySelectorAll('[data-mks-step="later"]').length,
