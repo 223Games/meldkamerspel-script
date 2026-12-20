@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      8.5.1
+// @version      8.5.2
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -972,13 +972,13 @@
     // Police + ambulance (verified live Dec 2026): the missing text says "2 Noodhulpeenheden" (DA/DB Noodhulp, NH-O; type 22 = DA Noodhulp)
     // and "Ambulance" (type 16). Patient needs ("We benodigen: ambulance") are separate and not part of these requirements.
     // Officier van Dienst - Politie (vehicle type 35, trained crew only; 1966 mission types ask for it)
-    ovdp: { label: 'OvD-P', caption: /\bOVD-?P\b/i, typeIds: ['35'], missing: /Officier van Dienst - Politie|\bOvD-?P\b/i },
+    ovdp: { label: 'OvD-P', caption: /\bOVD-?P\b/i, typeIds: ['35'], missing: /Offici(er|eren) van Dienst - Politie|\bOvD-?P\b/i },
     police_cars: { label: 'POL', caption: /Noodhulp|\bNH-O\b/i, typeIds: ['22', '59'], missing: /Noodhulpeenhe|Politie(auto|bus)|Dienstauto/i },
     ambulances: { label: 'AWB', caption: /^(Ambulance|Zorgambulance|B-ambulance|MC-Ambulance|Medium Care)/i, typeIds: ['16'], missing: /^(Ambulance|Zorgambulance|Medium Care)/i },
     battalion_chief_vehicles: {
       label: 'OvD-B',
       caption: /OVD/i,
-      missing: /Officier\s*van\s*Dienst\s*-\s*Brandweer/i,
+      missing: /Offici(er|eren)\s*van\s*Dienst\s*-\s*Brandweer/i, // plural: "2 Officieren van Dienst - Brandweer"
     },
     heavy_rescue_vehicles: { label: 'HV', caption: /^HV$/i, missing: /Hulpverlening/i },
     // "Slangenwagen, watertankwagen of gelijkwaardige haakarmbak": SL and WT both count
@@ -4581,6 +4581,8 @@
     const all = plans.flatMap(({ plan }) => plan.steps);
     let done = 0;
     let failed = 0;
+    const unbinds = all.filter((s) => s.to == null).length;
+    log(`Bemanning: ${all.length} stappen (${unbinds} los, ${all.length - unbinds} koppelen)`);
     for (const s of all) {
       try {
         if (s.from != null) await unbindPerson(s.from, s.personId);
@@ -7623,6 +7625,7 @@ ${rows
       const extra = Math.max(0, crew.length - spec.base);
       for (const p of spare.slice(0, extra)) {
         if (freed.length >= need) return freed;
+        log(`Opleiding: reserve vrijmaken ${p.name || p.id} van ${v.caption || v.id}`);
         await unbindPerson(v.id, p.id);
         freed.push(String(p.id));
       }

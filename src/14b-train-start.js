@@ -67,6 +67,7 @@
       const extra = Math.max(0, crew.length - spec.base);
       for (const p of spare.slice(0, extra)) {
         if (freed.length >= need) return freed;
+        log(`Opleiding: reserve vrijmaken ${p.name || p.id} van ${v.caption || v.id}`);
         await unbindPerson(v.id, p.id);
         freed.push(String(p.id));
       }

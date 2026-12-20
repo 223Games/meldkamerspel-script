@@ -137,6 +137,8 @@
     const all = plans.flatMap(({ plan }) => plan.steps);
     let done = 0;
     let failed = 0;
+    const unbinds = all.filter((s) => s.to == null).length;
+    log(`Bemanning: ${all.length} stappen (${unbinds} los, ${all.length - unbinds} koppelen)`);
     for (const s of all) {
       try {
         if (s.from != null) await unbindPerson(s.from, s.personId);
