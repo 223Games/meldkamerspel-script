@@ -70,7 +70,8 @@
       const after = (await fetchJson('/api/vehicles', { fresh: true })).find((x) => x.id === vehicle.id);
       done = after?.fms_real !== FMS.RADIO_REQUEST;
     }
-    log(links.cell ? 'cell chosen for' : 'prisoner released for', vehicle.caption, href, res.status, done);
+    const answer = await res.clone().text().catch(() => '');
+    log(links.cell ? 'cell chosen for' : 'prisoner released for', vehicle.caption, href, res.status, done, `antwoord: ${answer.replace(/\s+/g, ' ').slice(0, 160)}`);
     activityNote('Ziekenhuis/cel', `${vehicle.caption}: ${done ? (links.cell ? 'cel gekozen' : 'arrestant vrijgelaten') : `mislukt (HTTP ${res.status}), nog in wacht`} (${formatClock(Date.now())})`);
     if (!done) return;
     if (!links.cell) showToast(`👮 ${escapeHtml(vehicle.caption)}: arrestant vrijgelaten (je hebt geen cel). Bouw een politiebureau om arrestanten te vervoeren.`);

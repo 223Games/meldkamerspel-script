@@ -18,7 +18,9 @@
   function planPostCrew({ people, vehicles, reserve = CREW_RESERVE, restructure = true }) {
     const managed = new Set(vehicles.map((v) => v.id));
     const inCourse = (p) => /opleiding|school|cursus/i.test(p.status || '');
-    const usable = people.filter((p) => !inCourse(p) && p.boundVehicleId !== -1 && (p.boundVehicleId == null || managed.has(p.boundVehicleId)));
+    // A free person must show as available: someone on a task or in transit is not offered on the vehicle's assignment page
+    const available = (p) => p.boundVehicleId != null || !p.status || /beschikbaar/i.test(p.status);
+    const usable = people.filter((p) => !inCourse(p) && available(p) && p.boundVehicleId !== -1 && (p.boundVehicleId == null || managed.has(p.boundVehicleId)));
     const movable = (p) => p.boundVehicleId == null || restructure;
     const final = new Map(vehicles.map((v) => [v.id, []]));
     const taken = new Set();

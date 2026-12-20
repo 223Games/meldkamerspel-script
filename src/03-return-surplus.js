@@ -3,6 +3,7 @@
   /* ------------------------------------------------------------------ */
 
   const surplusTimers = new Map();
+  const surplusReturnedAt = new Map(); // missionId -> when we sent surplus vehicles home (the autopilot must not send them again)
 
   /** Debounced: the mission marker updates several times while vehicles arrive. */
   function scheduleSurplusCheck(missionId, delay = 4000) {
@@ -87,8 +88,9 @@
       else console.warn('[MKS→HA] Back to station failed', caption, res.status, link.getAttribute('href'));
     }
     if (!returned.length) return;
-    const title = (doc.getElementById('missionH1')?.textContent || `melding ${missionId}`).replace(/\s+/g, ' ').trim();
+    const title = (missionTitle(doc) || `melding ${missionId}`);
     const reason = Object.keys(missing).length ? 'niet nodig volgens missende voertuigen' : 'melding is al compleet';
+    surplusReturnedAt.set(String(missionId), Date.now());
     log(`Returned ${returned.length} surplus vehicles from`, missionId, returned);
     showToast(`↩️ Terug naar post (${escapeHtml(title)}, ${reason}): ${returned.map(escapeHtml).join(', ')}`);
   }

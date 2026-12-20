@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      8.2.0
+// @version      8.2.1
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -287,6 +287,15 @@
     return m ? { patients: Number(m[1]), max: Number(m[2]) } : null;
   };
 
+  /** Visible title of a mission page: the h1 also holds inline script text (easter egg link) that must not end up in names. */
+  const missionTitle = (doc) => {
+    const h1 = doc.getElementById('missionH1');
+    if (!h1) return '';
+    const copy = h1.cloneNode(true);
+    copy.querySelectorAll('script, style').forEach((n) => n.remove());
+    return copy.textContent.replace(/\$\(document\)[\s\S]*$/, '').replace(/\s+/g, ' ').trim();
+  };
+
   /** `vehicle_type` ids we rely on. */
   const VEHICLE_TYPE = { AMBULANCE: 16, DA_NOODHULP: 22 };
 
@@ -549,6 +558,7 @@
   /* ------------------------------------------------------------------ */
 
   const surplusTimers = new Map();
+  const surplusReturnedAt = new Map(); // missionId -> when we sent surplus vehicles home (the autopilot must not send them again)
 
   /** Debounced: the mission marker updates several times while vehicles arrive. */
   function scheduleSurplusCheck(missionId, delay = 4000) {
@@ -633,8 +643,9 @@
       else console.warn('[MKS→HA] Back to station failed', caption, res.status, link.getAttribute('href'));
     }
     if (!returned.length) return;
-    const title = (doc.getElementById('missionH1')?.textContent || `melding ${missionId}`).replace(/\s+/g, ' ').trim();
+    const title = (missionTitle(doc) || `melding ${missionId}`);
     const reason = Object.keys(missing).length ? 'niet nodig volgens missende voertuigen' : 'melding is al compleet';
+    surplusReturnedAt.set(String(missionId), Date.now());
     log(`Returned ${returned.length} surplus vehicles from`, missionId, returned);
     showToast(`↩️ Terug naar post (${escapeHtml(title)}, ${reason}): ${returned.map(escapeHtml).join(', ')}`);
   }
@@ -1485,7 +1496,7 @@
     const missing = parseMissingText(doc)?.missing || {};
     // What the game required in total = on scene + still missing (only for categories it reports missing)
     const required = Object.fromEntries(Object.entries(missing).map(([k, n]) => [k, n + (atMission[k] || 0)]));
-    const name = (doc.getElementById('missionH1')?.textContent || '').replace(/\s+/g, ' ').trim();
+    const name = missionTitle(doc);
     return { typeId, name, used, required };
   }
 
@@ -4445,7 +4456,9 @@
   function planPostCrew({ people, vehicles, reserve = CREW_RESERVE, restructure = true }) {
     const managed = new Set(vehicles.map((v) => v.id));
     const inCourse = (p) => /opleiding|school|cursus/i.test(p.status || '');
-    const usable = people.filter((p) => !inCourse(p) && p.boundVehicleId !== -1 && (p.boundVehicleId == null || managed.has(p.boundVehicleId)));
+    // A free person must show as available: someone on a task or in transit is not offered on the vehicle's assignment page
+    const available = (p) => p.boundVehicleId != null || !p.status || /beschikbaar/i.test(p.status);
+    const usable = people.filter((p) => !inCourse(p) && available(p) && p.boundVehicleId !== -1 && (p.boundVehicleId == null || managed.has(p.boundVehicleId)));
     const movable = (p) => p.boundVehicleId == null || restructure;
     const final = new Map(vehicles.map((v) => [v.id, []]));
     const taken = new Set();
@@ -9010,7 +9023,8 @@ ${rows
       const after = (await fetchJson('/api/vehicles', { fresh: true })).find((x) => x.id === vehicle.id);
       done = after?.fms_real !== FMS.RADIO_REQUEST;
     }
-    log(links.cell ? 'cell chosen for' : 'prisoner released for', vehicle.caption, href, res.status, done);
+    const answer = await res.clone().text().catch(() => '');
+    log(links.cell ? 'cell chosen for' : 'prisoner released for', vehicle.caption, href, res.status, done, `antwoord: ${answer.replace(/\s+/g, ' ').slice(0, 160)}`);
     activityNote('Ziekenhuis/cel', `${vehicle.caption}: ${done ? (links.cell ? 'cel gekozen' : 'arrestant vrijgelaten') : `mislukt (HTTP ${res.status}), nog in wacht`} (${formatClock(Date.now())})`);
     if (!done) return;
     if (!links.cell) showToast(`👮 ${escapeHtml(vehicle.caption)}: arrestant vrijgelaten (je hebt geen cel). Bouw een politiebureau om arrestanten te vervoeren.`);
@@ -9632,6 +9646,7 @@ ${rows
         surplus: true,
       });
     });
+    suggestions.stats = { layer2: layer2.length, donors: Object.values(surplus).reduce((n, o) => n + Object.values(o).reduce((a, b) => a + b, 0), 0) };
     return suggestions;
   }
 
@@ -9769,7 +9784,7 @@ ${rows
     const res = await fetch(form.getAttribute('action'), { method: 'POST', body, credentials: 'include' });
     if (res.ok) {
       // Keep learning from what the autopilot sent, as the mission window does for manual alarms
-      rememberMissionSnapshot(missionId, { typeId, name: (doc.getElementById('missionH1')?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80), used: selected, required: {} });
+      rememberMissionSnapshot(missionId, { typeId, name: missionTitle(doc).slice(0, 80), used: selected, required: {} });
     }
     return res.ok ? (partial ? 'partial' : 'sent') : 'error';
   }
@@ -9835,6 +9850,7 @@ ${rows
         if (m.state === 'green') return false;
         if (openIds.has(m.id)) return note(m, 'melding staat open in een venster'), false;
         if (hopelessNow.has(m.id)) return note(m, 'niet te voltooien (voertuig zonder opgeleide bemanning, of meer nodig dan je hebt)'), false;
+        if (Date.now() - (surplusReturnedAt.get(String(m.id)) || 0) < 10 * 60e3) return note(m, 'het spel zegt: compleet (overtollige voertuigen zijn net teruggestuurd)'), false;
         const wait = (smartRetryAt.get(m.id) || 0) - Date.now();
         if (wait > 0) return note(m, `wacht ${Math.ceil(wait / 60e3)} min op nieuwe poging (${(smartShortReason.get(m.id) || []).map((k) => DISPATCH_CATEGORIES[k]?.label || k).join('+') || 'eerder niets te sturen'})`), false;
         return true;
@@ -9921,7 +9937,9 @@ ${rows
         ),
       };
       // Layer 2 (surplus vehicles from missions that stay complete) goes after the stuck-mission recalls
-      const plans = (!setting('autoSmartDispatch') ? [] : [...planRecalls(recallInput), ...planSurplusRedirects(recallInput)])
+      const surplusPlans = setting('autoSmartDispatch') ? planSurplusRedirects(recallInput) : [];
+      if (surplusPlans.stats?.layer2) log(`Doorsturen: ${surplusPlans.stats.layer2} meldingen wachten, ${surplusPlans.stats.donors} overtollige voertuigen beschikbaar, ${surplusPlans.length} plannen`);
+      const plans = (!setting('autoSmartDispatch') ? [] : [...planRecalls(recallInput), ...surplusPlans])
         .filter((p) => !smartRecent(`t${p.target.id}`) && p.vehicles.every((v) => !smartRecent(v.id)))
         .slice(0, 3);
       for (const plan of plans) {

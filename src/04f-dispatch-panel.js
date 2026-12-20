@@ -76,7 +76,7 @@
     const missing = parseMissingText(doc)?.missing || {};
     // What the game required in total = on scene + still missing (only for categories it reports missing)
     const required = Object.fromEntries(Object.entries(missing).map(([k, n]) => [k, n + (atMission[k] || 0)]));
-    const name = (doc.getElementById('missionH1')?.textContent || '').replace(/\s+/g, ' ').trim();
+    const name = missionTitle(doc);
     return { typeId, name, used, required };
   }
 

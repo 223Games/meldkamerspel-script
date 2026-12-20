@@ -70,6 +70,15 @@
     return m ? { patients: Number(m[1]), max: Number(m[2]) } : null;
   };
 
+  /** Visible title of a mission page: the h1 also holds inline script text (easter egg link) that must not end up in names. */
+  const missionTitle = (doc) => {
+    const h1 = doc.getElementById('missionH1');
+    if (!h1) return '';
+    const copy = h1.cloneNode(true);
+    copy.querySelectorAll('script, style').forEach((n) => n.remove());
+    return copy.textContent.replace(/\$\(document\)[\s\S]*$/, '').replace(/\s+/g, ' ').trim();
+  };
+
   /** `vehicle_type` ids we rely on. */
   const VEHICLE_TYPE = { AMBULANCE: 16, DA_NOODHULP: 22 };
 

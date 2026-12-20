@@ -306,6 +306,7 @@
         surplus: true,
       });
     });
+    suggestions.stats = { layer2: layer2.length, donors: Object.values(surplus).reduce((n, o) => n + Object.values(o).reduce((a, b) => a + b, 0), 0) };
     return suggestions;
   }
 
@@ -443,7 +444,7 @@
     const res = await fetch(form.getAttribute('action'), { method: 'POST', body, credentials: 'include' });
     if (res.ok) {
       // Keep learning from what the autopilot sent, as the mission window does for manual alarms
-      rememberMissionSnapshot(missionId, { typeId, name: (doc.getElementById('missionH1')?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80), used: selected, required: {} });
+      rememberMissionSnapshot(missionId, { typeId, name: missionTitle(doc).slice(0, 80), used: selected, required: {} });
     }
     return res.ok ? (partial ? 'partial' : 'sent') : 'error';
   }
@@ -509,6 +510,7 @@
         if (m.state === 'green') return false;
         if (openIds.has(m.id)) return note(m, 'melding staat open in een venster'), false;
         if (hopelessNow.has(m.id)) return note(m, 'niet te voltooien (voertuig zonder opgeleide bemanning, of meer nodig dan je hebt)'), false;
+        if (Date.now() - (surplusReturnedAt.get(String(m.id)) || 0) < 10 * 60e3) return note(m, 'het spel zegt: compleet (overtollige voertuigen zijn net teruggestuurd)'), false;
         const wait = (smartRetryAt.get(m.id) || 0) - Date.now();
         if (wait > 0) return note(m, `wacht ${Math.ceil(wait / 60e3)} min op nieuwe poging (${(smartShortReason.get(m.id) || []).map((k) => DISPATCH_CATEGORIES[k]?.label || k).join('+') || 'eerder niets te sturen'})`), false;
         return true;
@@ -595,7 +597,9 @@
         ),
       };
       // Layer 2 (surplus vehicles from missions that stay complete) goes after the stuck-mission recalls
-      const plans = (!setting('autoSmartDispatch') ? [] : [...planRecalls(recallInput), ...planSurplusRedirects(recallInput)])
+      const surplusPlans = setting('autoSmartDispatch') ? planSurplusRedirects(recallInput) : [];
+      if (surplusPlans.stats?.layer2) log(`Doorsturen: ${surplusPlans.stats.layer2} meldingen wachten, ${surplusPlans.stats.donors} overtollige voertuigen beschikbaar, ${surplusPlans.length} plannen`);
+      const plans = (!setting('autoSmartDispatch') ? [] : [...planRecalls(recallInput), ...surplusPlans])
         .filter((p) => !smartRecent(`t${p.target.id}`) && p.vehicles.every((v) => !smartRecent(v.id)))
         .slice(0, 3);
       for (const plan of plans) {
