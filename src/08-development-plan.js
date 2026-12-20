@@ -377,9 +377,18 @@
     return step.key === 'police' || step.key === 'me' || step.key === 'police_academy' ? 'police' : 'ambulance';
   }
 
-  function mergePlans(fire, exp) {
+  /** Units (police / ambulance) without any shortage evidence: no shortage in the last 7 days. */
+  function idleUnits() {
+    const stats = shortageStats();
+    const hot = (cat) => (stats[cat]?.missions || 0) > 0; // open missions alone don't count: they are often just uncrewed cars
+    return { police: !hot('police_cars'), ambulance: !hot('ambulances') };
+  }
+
+  function mergePlans(fire, exp, idle = {}) {
+    // Police/ambulance growth steps while that unit has no shortage (nothing short in 7 days, nothing open now) rank far lower
+    const unneeded = (x) => idle[planStepCategory({ ...x, kind: `exp-${x.kind}` })] && !(x.kind === 'special' && x.key === 'fire') && !x.edu;
     // A step that waits for a building in progress goes to the back; one whose education cannot be checked ranks lower
-    const rank = (x) => (x.edu ? (x.waiting ? 0 : 1e9) : (x.value / x.cost) * (x.waiting ? 0.05 : 1) * (x.eduUnverified ? 0.5 : 1));
+    const rank = (x) => (x.edu ? (x.waiting ? 0 : 1e9) : (x.value / x.cost) * (x.waiting ? 0.05 : 1) * (x.eduUnverified ? 0.5 : 1) * (x.kind !== undefined && unneeded(x) ? 0.1 : 1));
     const expSorted = [...exp].sort((a, b) => rank(b) - rank(a));
     const out = [];
     let i = 0;
@@ -498,7 +507,7 @@
           : null;
         const built = buildDevelopmentPlan(data, buildings);
         const { training, notes } = built;
-        const steps = mergePlans(built.steps, expSteps);
+        const steps = mergePlans(built.steps, expSteps, idleUnits());
         wrap.innerHTML = '';
 
         let cumulative = 0;
