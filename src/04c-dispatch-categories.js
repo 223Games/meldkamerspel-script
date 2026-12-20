@@ -28,6 +28,8 @@
     // `extension: true`: not owned = logged as missed for the plan, not a silent gap.
     // Verified live (Ezel in sloot): the game asks "Waterongevallenvoertuig / Oppervlaktereddingsteam" for requirement key diver_units = WO (type 33)
     diver_units: { label: 'WO', caption: /^WO$/i, typeIds: ['33'], missing: /Waterongeval|Oppervlakteredding/i, extension: true },
+    // WOA = Waterongevallenaanhanger (trailer, 9.000 credits): towed by a WO / TS 8/9; the missing text says "1 WOA"
+    diver_trailer: { label: 'WOA', caption: /^WOA$/i, missing: /\bWOA\b|Waterongevallenaanhanger/i, extension: true },
     spokesman: { label: 'DA-VL', caption: /^DA-VL$/i, typeIds: ['56'], missing: /Voorlicht|Persvoorlicht|Communicatieadviseur/i, extension: true },
     drone_fire: { label: 'DB-TDV', caption: /TDV|drone/i, typeIds: ['129'], missing: /Drone|Digitale\s*Verkenning|\bTDV\b/i, extension: true },
     foam: { label: 'SB', caption: /^SB$/i, typeIds: ['68'], missing: /Schuim/i, extension: true },

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      8.4.5
+// @version      8.4.6
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -962,6 +962,8 @@
     // `extension: true`: not owned = logged as missed for the plan, not a silent gap.
     // Verified live (Ezel in sloot): the game asks "Waterongevallenvoertuig / Oppervlaktereddingsteam" for requirement key diver_units = WO (type 33)
     diver_units: { label: 'WO', caption: /^WO$/i, typeIds: ['33'], missing: /Waterongeval|Oppervlakteredding/i, extension: true },
+    // WOA = Waterongevallenaanhanger (trailer, 9.000 credits): towed by a WO / TS 8/9; the missing text says "1 WOA"
+    diver_trailer: { label: 'WOA', caption: /^WOA$/i, missing: /\bWOA\b|Waterongevallenaanhanger/i, extension: true },
     spokesman: { label: 'DA-VL', caption: /^DA-VL$/i, typeIds: ['56'], missing: /Voorlicht|Persvoorlicht|Communicatieadviseur/i, extension: true },
     drone_fire: { label: 'DB-TDV', caption: /TDV|drone/i, typeIds: ['129'], missing: /Drone|Digitale\s*Verkenning|\bTDV\b/i, extension: true },
     foam: { label: 'SB', caption: /^SB$/i, typeIds: ['68'], missing: /Schuim/i, extension: true },
@@ -8688,7 +8690,7 @@ ${rows
   /* ------------------------------------------------------------------ */
 
   // Shop prices (credits) read from the vehicle shop, Dec 2026; other kinds fall back to an estimate
-  const SHORTAGE_PRICE = { mobile_command_vehicles: 25500, elw3: 27500, water_tankers: 17000, gwmess: 18300, hazmat_vehicles: 19200, spokesman: 15000, diver_units: 10000 };
+  const SHORTAGE_PRICE = { mobile_command_vehicles: 25500, elw3: 27500, water_tankers: 17000, gwmess: 18300, hazmat_vehicles: 19200, spokesman: 15000, diver_units: 10000, diver_trailer: 9000 };
   // Education the shop names for the vehicle (blue bar); null = none needed, anyone can drive it (WT/SL)
   const SHORTAGE_TRAINING = {
     mobile_command_vehicles: 'Hoofd Officier van Dienst - Brandweer (brandweeracademie)',
@@ -8697,8 +8699,10 @@ ${rows
     gwmess: 'Verkenningseenheid Brandweer (brandweeracademie)',
     spokesman: 'Voorlichter (brandweeracademie)',
     diver_units: 'Duiker/Duikploegleider (brandweeracademie, bemanning min. 4)',
+    diver_trailer: null,
     water_tankers: null,
   };
+  const SHORTAGE_MIN_BY_KIND = { diver_trailer: 1 }; // cheap trailer that one mission waits for forever: buy at once
   const SHORTAGE_MIN_WAITING = 3; // at least this many open missions must wait for the same kind
   const SHORTAGE_MAX_EXTRA = 6;
 
@@ -8725,10 +8729,10 @@ ${rows
     // Kinds you were short of repeatedly in the last 7 days count too, also when nothing waits for them right now
     Object.keys(SHORTAGE_PRICE).forEach((k) => {
       const m7 = stats7[k]?.missions || 0;
-      if (m7 >= SHORTAGE_MIN_WAITING && m7 > (waiting[k] || 0)) waiting[k] = m7;
+      if (m7 >= (SHORTAGE_MIN_BY_KIND[k] || SHORTAGE_MIN_WAITING) && m7 > (waiting[k] || 0)) waiting[k] = m7;
     });
     return Object.entries(waiting)
-      .filter(([k, n]) => n >= SHORTAGE_MIN_WAITING && n > (owned[k] || 0))
+      .filter(([k, n]) => n >= (SHORTAGE_MIN_BY_KIND[k] || SHORTAGE_MIN_WAITING) && n > (owned[k] || 0))
       .map(([k, n]) => {
         const extra = Math.min(SHORTAGE_MAX_EXTRA, n - (owned[k] || 0));
         const label = DISPATCH_CATEGORIES[k]?.label || k;
@@ -8738,7 +8742,7 @@ ${rows
           tier: 1, kind: 'special', key: 'fire', shortage: true, icon: '🚨', title: `Tekort ${label}`, b: host,
           value: 20 + 8 * n + Math.min(40, (locked[k] || 0) / 2), cost: extra * SHORTAGE_PRICE[k],
           action: `${extra} extra ${label} kopen`,
-          why: `${n} meldingen (open of de laatste 7 dagen) misten een ${label} en je hebt er ${owned[k] || 0}: ${locked[k] || 0} voertuigen staan daardoor vast · ${formatCredits(SHORTAGE_PRICE[k])} per stuk · ${SHORTAGE_TRAINING[k] ? `🎓 ${SHORTAGE_TRAINING[k]}: eerst personeel opleiden` : '👷 geen speciale opleiding nodig'}`,
+          why: `${n} meldingen (open of de laatste 7 dagen) misten een ${label} en je hebt er ${owned[k] || 0}: ${locked[k] || 0} voertuigen staan daardoor vast · ${formatCredits(SHORTAGE_PRICE[k])} per stuk · ${SHORTAGE_TRAINING[k] ? `🎓 ${SHORTAGE_TRAINING[k]}: eerst personeel opleiden` : (k === 'diver_trailer' ? '🔗 aanhanger: hangt achter een WO of TS 8/9, geen eigen bemanning' : '👷 geen speciale opleiding nodig')}`,
           url: host ? `/buildings/${host.id}/vehicles/new` : '/',
         };
       });
