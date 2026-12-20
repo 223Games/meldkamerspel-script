@@ -3,7 +3,7 @@
   /* ------------------------------------------------------------------ */
 
   // Shop prices (credits) read from the vehicle shop, Dec 2026; other kinds fall back to an estimate
-  const SHORTAGE_PRICE = { mobile_command_vehicles: 25500, elw3: 27500, water_tankers: 17000, gwmess: 18300, hazmat_vehicles: 19200, spokesman: 15000 };
+  const SHORTAGE_PRICE = { mobile_command_vehicles: 25500, elw3: 27500, water_tankers: 17000, gwmess: 18300, hazmat_vehicles: 19200, spokesman: 15000, diver_units: 10000 };
   // Education the shop names for the vehicle (blue bar); null = none needed, anyone can drive it (WT/SL)
   const SHORTAGE_TRAINING = {
     mobile_command_vehicles: 'Hoofd Officier van Dienst - Brandweer (brandweeracademie)',
@@ -11,6 +11,7 @@
     hazmat_vehicles: 'Adviseur Gevaarlijke Stoffen (brandweeracademie)',
     gwmess: 'Verkenningseenheid Brandweer (brandweeracademie)',
     spokesman: 'Voorlichter (brandweeracademie)',
+    diver_units: 'Duiker/Duikploegleider (brandweeracademie, bemanning min. 4)',
     water_tankers: null,
   };
   const SHORTAGE_MIN_WAITING = 3; // at least this many open missions must wait for the same kind
