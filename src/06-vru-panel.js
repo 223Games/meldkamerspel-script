@@ -491,7 +491,7 @@
         card('staff', '👥 Tekorten & werving (brandweer, politie, ambulance)', renderHiring(buildings.filter((b) => STAFFED_BUILDINGS.includes(b.building_type)), staffingStatus(buildings, vehicles)), (cc) => ({
           act: buttons(cc, (t) => /^\d+ dagen werven$/.test(t)).length,
         })),
-        card('staff', '🔀 Herverdelen & personeel', merged([['Voertuigen & personeel herverdelen', await renderRedistribution()], ['👷 Vast personeel op alle voertuigen (brandweer, politie, ambulance)', crewAllCard()], ...personnelParts]), (cc) => ({
+        card('staff', '🔀 Herverdelen & personeel', merged([['Voertuigen & personeel herverdelen', await renderRedistribution()], ['🚔🚑 Politie & ambulance: personeel en voertuigen herverdelen', await renderPaBalance()], ['👷 Vast personeel op alle voertuigen (brandweer, politie, ambulance)', crewAllCard()], ...personnelParts]), (cc) => ({
           act: buttons(cc, (t) => /^(Hernoem|Verplaats|Koppel)/.test(t)).length,
         })),
       );
