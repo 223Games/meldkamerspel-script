@@ -379,59 +379,15 @@
       return wrap;
     }
 
-    /* ---- 🧭 Advies: één account-brede lijst, met filter per eenheid ---- */
+    /* ---- 🧭 Groeiplan: één lijst voor brandweer, politie en ambulance ---- */
     async function buildAdvice(c) {
       const { buildings, vehicles, fireStations, balance } = c;
       const wrap = el('');
-      const catOf = (b) => (types3.police.includes(b.building_type) ? 'police' : types3.ambulance.includes(b.building_type) ? 'ambulance' : 'fire');
-      const types3 = {
-        police: [BUILDING.POLICE_STATION, BUILDING.POLICE_SMALL, BUILDING.POLICE_HQ],
-        ambulance: [BUILDING.AMBULANCE_STATION, BUILDING.AMBULANCE_POST],
-      };
-      const pills = el('');
-      pills.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px';
-      const FILTERS = [
-        ['all', '🌐 Hele account'],
-        ['fire', '🚒 Brandweer'],
-        ['police', '🚓 Politie'],
-        ['ambulance', '🚑 Ambulance'],
-      ];
-      let filter = GM_getValue('dash_filter', 'all');
       const body = el('');
-      const applyFilter = () => {
-        body.className = filter === 'all' ? '' : `mks-f-${filter}`;
-        pills.querySelectorAll('a').forEach((a) => {
-          a.className = `btn btn-sm ${a.dataset.f === filter ? 'btn-danger' : 'btn-default'}`;
-          const n = a.dataset.f === 'all' ? body.querySelectorAll('[data-mks-step="now"]').length : body.querySelectorAll(`[data-mks-step="now"][data-mks-cat="${a.dataset.f}"]`).length;
-          a.querySelector('.mks-badge')?.remove();
-          if (n) a.insertAdjacentHTML('beforeend', ` <span class="mks-badge act">${n}</span>`);
-        });
-      };
-      FILTERS.forEach(([f, label]) => {
-        const a = document.createElement('a');
-        a.href = '#';
-        a.dataset.f = f;
-        a.textContent = label;
-        a.addEventListener('click', (e) => {
-          e.preventDefault();
-          filter = f;
-          GM_setValue('dash_filter', f);
-          applyFilter();
-        });
-        pills.append(a);
-      });
-      new MutationObserver(() => applyFilter()).observe(body, { childList: true, subtree: true });
 
-      // Staffing is handled once, in the Personeel tab; here only a one-line summary per unit
+      // Staffing is handled once, in the Personeel tab; here only one line for all posts
       const short = staffingStatus(buildings, vehicles);
-      const perCat = { fire: 0, police: 0, ambulance: 0 };
-      short.forEach((r) => (perCat[catOf(r.b)] += 1));
-      const staffNote = el(
-        `<div style="margin-bottom:8px">${[['fire', '🚒'], ['police', '🚓'], ['ambulance', '🚑']]
-          .filter(([k]) => perCat[k])
-          .map(([k, icon]) => `<span data-mks-cat="${k}" style="margin-right:12px">${icon} <b>${perCat[k]}</b> post(en) met personeelstekort</span>`)
-          .join('') || '✅ Alle posten hebben genoeg personeel.'}</div>`,
-      );
+      const staffNote = el(`<div style="margin-bottom:8px">${short.length ? `⚠️ <b>${short.length}</b> post(en) met personeelstekort` : '✅ Alle posten hebben genoeg personeel.'}</div>`);
       if (short.length) {
         const go = document.createElement('a');
         go.href = '#';
@@ -449,30 +405,31 @@
       costNode.prepend(assignCrewButton());
       body.append(
         staffNote,
-        card('advice', '🧭 Stappenplan: één budget, meeste opbrengst per credit eerst', planNode, (cc) => ({
+        card('advice', '🧭 Groeiplan: één budget, meeste afgeronde meldingen per credit eerst', planNode, (cc) => ({
           act: cc.querySelectorAll('[data-mks-step="now"]').length,
           opt: cc.querySelectorAll('[data-mks-step="later"]').length,
         })),
-        card('advice', '🎓 Personeel dat opgeleid moet worden (brandweer, politie & ambulance)', await renderTraining(), (cc) => ({
+        card('advice', '📊 Wat echt vaak nodig is (en wat je ervan hebt)', await renderDemandOverview(), null),
+        card('advice', '🎓 Personeel dat opgeleid moet worden', await renderTraining(), (cc) => ({
           act: cc.querySelectorAll('[data-mks-training="act"]').length,
           opt: cc.querySelectorAll('[data-mks-training="opt"]').length,
         })),
-        ...[
-          ['fire', '🧑‍🚒', 'Specialisten & opleidingen', await specialistsNode(), (cc) => ({
-            act: cc.querySelectorAll('[data-mks-specialist="act"], [data-mks-training="act"]').length,
-            opt: cc.querySelectorAll('[data-mks-specialist="opt"], [data-mks-training="opt"]').length,
-          })],
-          ['police', '🚓', 'Specialisten & opleidingen', renderUnitSpecialists('police', buildings, vehicles), null],
-          ['ambulance', '🚑', 'Specialisten & opleidingen', renderUnitSpecialists('ambulance', buildings, vehicles), null],
-        ].map(([cat, icon, title, node, count]) => {
-          const c2 = card('advice', `${icon} ${title} (${{ fire: 'brandweer', police: 'politie', ambulance: 'ambulance' }[cat]})`, node, count);
-          c2.dataset.mksCat = cat; // the whole card follows the unit filter, not only its content
-          return c2;
-        }),
+        card(
+          'advice',
+          '🧑‍🚒🚓🚑 Specialisten & opleidingen per voertuig',
+          merged([
+            ['🧑‍🚒', await specialistsNode()],
+            ['🚓', renderUnitSpecialists('police', buildings, vehicles)],
+            ['🚑', renderUnitSpecialists('ambulance', buildings, vehicles)],
+          ]),
+          (cc) => ({
+            act: cc.querySelectorAll('[data-mks-specialist="act"]').length,
+            opt: cc.querySelectorAll('[data-mks-specialist="opt"]').length,
+          }),
+        ),
         card('advice', '💶 Kosten per eenheid', costNode, null, { open: false }),
       );
-      wrap.append(pills, body);
-      applyFilter();
+      wrap.append(body);
       return wrap;
     }
 

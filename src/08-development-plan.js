@@ -98,7 +98,7 @@
     const priceOf = (typeId) => typeInfo[typeId]?.price || VEHICLE_PRICES[typeId] || DEFAULT_VEHICLE_PRICE;
 
     // Kinds you keep running short of weigh heavier (learned in the mission window)
-    const boost = shortageWeights();
+    const boost = planWeights();
     const weightOf = (label) => (PLAN_WEIGHT[label] || 1) + (boost[label] || 0);
 
     // Simulation state per built station

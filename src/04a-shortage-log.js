@@ -62,7 +62,7 @@
   function shortageWeights() {
     const weights = {};
     Object.entries(shortageStats()).forEach(([cat, st]) =>
-      (SHORTAGE_LABELS[cat] || []).forEach((label) => (weights[label] = Math.min(40, st.missions * 1.5)))
+      (SHORTAGE_LABELS[cat] || [shortageLabel(cat)]).forEach((label) => (weights[label] = Math.min(40, st.missions * 1.5)))
     );
     return weights;
   }

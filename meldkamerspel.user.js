@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.94.0
+// @version      7.95.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -749,7 +749,7 @@
   function shortageWeights() {
     const weights = {};
     Object.entries(shortageStats()).forEach(([cat, st]) =>
-      (SHORTAGE_LABELS[cat] || []).forEach((label) => (weights[label] = Math.min(40, st.missions * 1.5)))
+      (SHORTAGE_LABELS[cat] || [shortageLabel(cat)]).forEach((label) => (weights[label] = Math.min(40, st.missions * 1.5)))
     );
     return weights;
   }
@@ -3000,59 +3000,15 @@
       return wrap;
     }
 
-    /* ---- 🧭 Advies: één account-brede lijst, met filter per eenheid ---- */
+    /* ---- 🧭 Groeiplan: één lijst voor brandweer, politie en ambulance ---- */
     async function buildAdvice(c) {
       const { buildings, vehicles, fireStations, balance } = c;
       const wrap = el('');
-      const catOf = (b) => (types3.police.includes(b.building_type) ? 'police' : types3.ambulance.includes(b.building_type) ? 'ambulance' : 'fire');
-      const types3 = {
-        police: [BUILDING.POLICE_STATION, BUILDING.POLICE_SMALL, BUILDING.POLICE_HQ],
-        ambulance: [BUILDING.AMBULANCE_STATION, BUILDING.AMBULANCE_POST],
-      };
-      const pills = el('');
-      pills.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px';
-      const FILTERS = [
-        ['all', '🌐 Hele account'],
-        ['fire', '🚒 Brandweer'],
-        ['police', '🚓 Politie'],
-        ['ambulance', '🚑 Ambulance'],
-      ];
-      let filter = GM_getValue('dash_filter', 'all');
       const body = el('');
-      const applyFilter = () => {
-        body.className = filter === 'all' ? '' : `mks-f-${filter}`;
-        pills.querySelectorAll('a').forEach((a) => {
-          a.className = `btn btn-sm ${a.dataset.f === filter ? 'btn-danger' : 'btn-default'}`;
-          const n = a.dataset.f === 'all' ? body.querySelectorAll('[data-mks-step="now"]').length : body.querySelectorAll(`[data-mks-step="now"][data-mks-cat="${a.dataset.f}"]`).length;
-          a.querySelector('.mks-badge')?.remove();
-          if (n) a.insertAdjacentHTML('beforeend', ` <span class="mks-badge act">${n}</span>`);
-        });
-      };
-      FILTERS.forEach(([f, label]) => {
-        const a = document.createElement('a');
-        a.href = '#';
-        a.dataset.f = f;
-        a.textContent = label;
-        a.addEventListener('click', (e) => {
-          e.preventDefault();
-          filter = f;
-          GM_setValue('dash_filter', f);
-          applyFilter();
-        });
-        pills.append(a);
-      });
-      new MutationObserver(() => applyFilter()).observe(body, { childList: true, subtree: true });
 
-      // Staffing is handled once, in the Personeel tab; here only a one-line summary per unit
+      // Staffing is handled once, in the Personeel tab; here only one line for all posts
       const short = staffingStatus(buildings, vehicles);
-      const perCat = { fire: 0, police: 0, ambulance: 0 };
-      short.forEach((r) => (perCat[catOf(r.b)] += 1));
-      const staffNote = el(
-        `<div style="margin-bottom:8px">${[['fire', '🚒'], ['police', '🚓'], ['ambulance', '🚑']]
-          .filter(([k]) => perCat[k])
-          .map(([k, icon]) => `<span data-mks-cat="${k}" style="margin-right:12px">${icon} <b>${perCat[k]}</b> post(en) met personeelstekort</span>`)
-          .join('') || '✅ Alle posten hebben genoeg personeel.'}</div>`,
-      );
+      const staffNote = el(`<div style="margin-bottom:8px">${short.length ? `⚠️ <b>${short.length}</b> post(en) met personeelstekort` : '✅ Alle posten hebben genoeg personeel.'}</div>`);
       if (short.length) {
         const go = document.createElement('a');
         go.href = '#';
@@ -3070,30 +3026,31 @@
       costNode.prepend(assignCrewButton());
       body.append(
         staffNote,
-        card('advice', '🧭 Stappenplan: één budget, meeste opbrengst per credit eerst', planNode, (cc) => ({
+        card('advice', '🧭 Groeiplan: één budget, meeste afgeronde meldingen per credit eerst', planNode, (cc) => ({
           act: cc.querySelectorAll('[data-mks-step="now"]').length,
           opt: cc.querySelectorAll('[data-mks-step="later"]').length,
         })),
-        card('advice', '🎓 Personeel dat opgeleid moet worden (brandweer, politie & ambulance)', await renderTraining(), (cc) => ({
+        card('advice', '📊 Wat echt vaak nodig is (en wat je ervan hebt)', await renderDemandOverview(), null),
+        card('advice', '🎓 Personeel dat opgeleid moet worden', await renderTraining(), (cc) => ({
           act: cc.querySelectorAll('[data-mks-training="act"]').length,
           opt: cc.querySelectorAll('[data-mks-training="opt"]').length,
         })),
-        ...[
-          ['fire', '🧑‍🚒', 'Specialisten & opleidingen', await specialistsNode(), (cc) => ({
-            act: cc.querySelectorAll('[data-mks-specialist="act"], [data-mks-training="act"]').length,
-            opt: cc.querySelectorAll('[data-mks-specialist="opt"], [data-mks-training="opt"]').length,
-          })],
-          ['police', '🚓', 'Specialisten & opleidingen', renderUnitSpecialists('police', buildings, vehicles), null],
-          ['ambulance', '🚑', 'Specialisten & opleidingen', renderUnitSpecialists('ambulance', buildings, vehicles), null],
-        ].map(([cat, icon, title, node, count]) => {
-          const c2 = card('advice', `${icon} ${title} (${{ fire: 'brandweer', police: 'politie', ambulance: 'ambulance' }[cat]})`, node, count);
-          c2.dataset.mksCat = cat; // the whole card follows the unit filter, not only its content
-          return c2;
-        }),
+        card(
+          'advice',
+          '🧑‍🚒🚓🚑 Specialisten & opleidingen per voertuig',
+          merged([
+            ['🧑‍🚒', await specialistsNode()],
+            ['🚓', renderUnitSpecialists('police', buildings, vehicles)],
+            ['🚑', renderUnitSpecialists('ambulance', buildings, vehicles)],
+          ]),
+          (cc) => ({
+            act: cc.querySelectorAll('[data-mks-specialist="act"]').length,
+            opt: cc.querySelectorAll('[data-mks-specialist="opt"]').length,
+          }),
+        ),
         card('advice', '💶 Kosten per eenheid', costNode, null, { open: false }),
       );
-      wrap.append(pills, body);
-      applyFilter();
+      wrap.append(body);
       return wrap;
     }
 
@@ -4489,7 +4446,7 @@
     const priceOf = (typeId) => typeInfo[typeId]?.price || VEHICLE_PRICES[typeId] || DEFAULT_VEHICLE_PRICE;
 
     // Kinds you keep running short of weigh heavier (learned in the mission window)
-    const boost = shortageWeights();
+    const boost = planWeights();
     const weightOf = (label) => (PLAN_WEIGHT[label] || 1) + (boost[label] || 0);
 
     // Simulation state per built station
@@ -9723,6 +9680,77 @@ ${rows
       showToast(`⬆️ Nieuwe scriptversie ${latest} (jij hebt ${mine}). Tampermonkey → Dashboard → dit script → "Op updates controleren", of <a href="${UPDATE_URL}" target="_blank">installeer direct</a>.`);
     }
     return latest;
+  }
+  /* ------------------------------------------------------------------ */
+  /* Growth plan: what is really asked often, what you own, what is short */
+  /* One view for fire, police and ambulance — no split per unit          */
+  /* ------------------------------------------------------------------ */
+
+  /**
+   * Per requirement category (HOvD, AGS, TS, POL, AWB…): in how many of your remembered missions the game asked for it,
+   * what you own, how often you were short in 7 days and how many open missions miss it now. Pure.
+   * `types` = mission memory per type ({ n, required: { cat: missionsThatAskedForIt }, requiredMax }).
+   */
+  function demandOverview(types, vehicles, shortStats, missions, labels = CATEGORY_LABELS) {
+    const total = Object.values(types).reduce((n, t) => n + (t.n || 0), 0);
+    return Object.keys(labels)
+      .map((cat) => {
+        const asked = Object.values(types).reduce((n, t) => n + (t.required?.[cat] || 0), 0);
+        const peak = Object.values(types).reduce((m, t) => Math.max(m, t.requiredMax?.[cat] || 0), 0);
+        const owned = vehicles.filter((v) => vehicleCategories(v).includes(cat)).length;
+        const openNow = missions.filter((m) => m.state !== 'green' && (m.missing?.missing?.[cat] || 0) > 0).length;
+        const short7 = shortStats[cat]?.missions || 0;
+        const share = total ? asked / total : 0;
+        const pressure = short7 + openNow * 2;
+        const verdict = pressure >= 4 || (openNow > 0 && owned <= 2) ? 'red' : pressure > 0 ? 'yellow' : 'green';
+        return { cat, label: labels[cat], asked, share, peak, owned, short7, openNow, verdict };
+      })
+      .filter((r) => r.asked || r.short7 || r.openNow)
+      .sort((a, b) => b.share * (1 + b.short7 / 3 + b.openNow) - a.share * (1 + a.short7 / 3 + a.openNow));
+  }
+
+  /**
+   * Extra plan weight per VRU label from how often the game asks for a category (cap 30) — added to the shortage weight,
+   * so what is really needed often ranks higher in the plan. Pure.
+   */
+  function frequencyWeights(types, labels = CATEGORY_LABELS) {
+    const total = Object.values(types).reduce((n, t) => n + (t.n || 0), 0);
+    const out = {};
+    if (total < 20) return out; // too little memory to say anything
+    Object.keys(labels).forEach((cat) => {
+      const asked = Object.values(types).reduce((n, t) => n + (t.required?.[cat] || 0), 0);
+      const w = Math.min(30, (asked / total) * 60);
+      if (w < 1) return;
+      (SHORTAGE_LABELS[cat] || [labels[cat]]).forEach((label) => (out[label] = Math.max(out[label] || 0, w)));
+    });
+    return out;
+  }
+
+  const planWeights = () => {
+    const out = { ...frequencyWeights(memoryTypesMerged()) };
+    Object.entries(shortageWeights()).forEach(([label, w]) => (out[label] = (out[label] || 0) + w));
+    return out;
+  };
+
+  async function renderDemandOverview() {
+    const wrap = document.createElement('div');
+    const [vehicles] = await Promise.all([fetchJson('/api/vehicles')]);
+    const rows = demandOverview(memoryTypesMerged(), vehicles, shortageStats(), readMissionList('#mission_list'));
+    if (!rows.length) {
+      wrap.innerHTML = '<small class="text-muted">Nog te weinig meldingen onthouden om te zeggen wat vaak nodig is.</small>';
+      return wrap;
+    }
+    const icon = { red: '🔴', yellow: '🟡', green: '🟢' };
+    wrap.innerHTML =
+      '<small class="text-muted">Op volgorde van hoe vaak het spel erom vraagt (jouw onthouden meldingen), gewogen met je tekorten van 7 dagen en wat nu openstaat.</small>' +
+      rows
+        .slice(0, 12)
+        .map(
+          (r) =>
+            `<div><small>${icon[r.verdict]} <b>${escapeHtml(r.label)}</b> · gevraagd in ${(r.share * 100).toFixed(0)}% van de meldingen${r.peak > 1 ? ` (max ${r.peak}×)` : ''} · jij hebt er ${r.owned}${r.short7 ? ` · ${r.short7}× tekort (7 d)` : ''}${r.openNow ? ` · nu ${r.openNow} open melding${r.openNow > 1 ? 'en' : ''} zonder` : ''}</small></div>`,
+        )
+        .join('');
+    return wrap;
   }
   boot();
 })();
