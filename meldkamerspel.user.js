@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.96.0
+// @version      7.96.1
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -3020,7 +3020,7 @@
         });
         staffNote.append(go);
       }
-      const planNode = await renderPlan(balance, [...expansionSteps(expansionStatus(fireStations, buildings), buildings, vehicles, balance, readWaiting()), ...shortageSteps(readMissionList('#mission_list'), vehicles, buildings)]);
+      const planNode = await renderPlan(balance, [...expansionSteps(expansionStatus(fireStations, buildings), buildings, vehicles, balance, readWaiting()), ...shortageSteps(readMissionList('#mission_list'), vehicles, buildings, undefined, shortageStats())]);
       const costNode = renderCostOverview();
       costNode.prepend(renameAllButton());
       costNode.prepend(assignCrewButton());
@@ -8175,7 +8175,7 @@ ${rows
    * (2 HOvD, 2 CO) is not enough for the game: each mission that misses one keeps all its other vehicles standing there.
    * Returns plan steps (kind 'special', same shape as the expansion steps). Pure.
    */
-  function shortageSteps(missions, vehicles, buildings, stationOf = (v) => v.building_id) {
+  function shortageSteps(missions, vehicles, buildings, stationOf = (v) => v.building_id, stats7 = {}) {
     const owned = {};
     vehicles.forEach((v) => vehicleCategories(v).forEach((k) => (owned[k] = (owned[k] || 0) + 1)));
     const waiting = {};
@@ -8190,6 +8190,11 @@ ${rows
           locked[k] = (locked[k] || 0) + (scene[m.id] || 0);
         }),
       );
+    // Kinds you were short of repeatedly in the last 7 days count too, also when nothing waits for them right now
+    Object.keys(SHORTAGE_PRICE).forEach((k) => {
+      const m7 = stats7[k]?.missions || 0;
+      if (m7 >= SHORTAGE_MIN_WAITING && m7 > (waiting[k] || 0)) waiting[k] = m7;
+    });
     return Object.entries(waiting)
       .filter(([k, n]) => n >= SHORTAGE_MIN_WAITING && n > (owned[k] || 0))
       .map(([k, n]) => {
@@ -8201,7 +8206,7 @@ ${rows
           tier: 1, kind: 'special', key: 'fire', icon: '🚨', title: `Tekort ${label}`, b: host,
           value: 20 + 8 * n + Math.min(40, (locked[k] || 0) / 2), cost: extra * SHORTAGE_PRICE[k],
           action: `${extra} extra ${label} kopen`,
-          why: `${n} open meldingen wachten op een ${label} en je hebt er ${owned[k] || 0}: ${locked[k] || 0} voertuigen staan daardoor vast · ${formatCredits(SHORTAGE_PRICE[k])} per stuk · 🎓 ${SHORTAGE_TRAINING[k]}: eerst personeel opleiden`,
+          why: `${n} meldingen (open of de laatste 7 dagen) misten een ${label} en je hebt er ${owned[k] || 0}: ${locked[k] || 0} voertuigen staan daardoor vast · ${formatCredits(SHORTAGE_PRICE[k])} per stuk · 🎓 ${SHORTAGE_TRAINING[k]}: eerst personeel opleiden`,
           url: host ? `/buildings/${host.id}/vehicles/new` : '/',
         };
       });

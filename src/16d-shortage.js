@@ -13,7 +13,7 @@
    * (2 HOvD, 2 CO) is not enough for the game: each mission that misses one keeps all its other vehicles standing there.
    * Returns plan steps (kind 'special', same shape as the expansion steps). Pure.
    */
-  function shortageSteps(missions, vehicles, buildings, stationOf = (v) => v.building_id) {
+  function shortageSteps(missions, vehicles, buildings, stationOf = (v) => v.building_id, stats7 = {}) {
     const owned = {};
     vehicles.forEach((v) => vehicleCategories(v).forEach((k) => (owned[k] = (owned[k] || 0) + 1)));
     const waiting = {};
@@ -28,6 +28,11 @@
           locked[k] = (locked[k] || 0) + (scene[m.id] || 0);
         }),
       );
+    // Kinds you were short of repeatedly in the last 7 days count too, also when nothing waits for them right now
+    Object.keys(SHORTAGE_PRICE).forEach((k) => {
+      const m7 = stats7[k]?.missions || 0;
+      if (m7 >= SHORTAGE_MIN_WAITING && m7 > (waiting[k] || 0)) waiting[k] = m7;
+    });
     return Object.entries(waiting)
       .filter(([k, n]) => n >= SHORTAGE_MIN_WAITING && n > (owned[k] || 0))
       .map(([k, n]) => {
@@ -39,7 +44,7 @@
           tier: 1, kind: 'special', key: 'fire', icon: '🚨', title: `Tekort ${label}`, b: host,
           value: 20 + 8 * n + Math.min(40, (locked[k] || 0) / 2), cost: extra * SHORTAGE_PRICE[k],
           action: `${extra} extra ${label} kopen`,
-          why: `${n} open meldingen wachten op een ${label} en je hebt er ${owned[k] || 0}: ${locked[k] || 0} voertuigen staan daardoor vast · ${formatCredits(SHORTAGE_PRICE[k])} per stuk · 🎓 ${SHORTAGE_TRAINING[k]}: eerst personeel opleiden`,
+          why: `${n} meldingen (open of de laatste 7 dagen) misten een ${label} en je hebt er ${owned[k] || 0}: ${locked[k] || 0} voertuigen staan daardoor vast · ${formatCredits(SHORTAGE_PRICE[k])} per stuk · 🎓 ${SHORTAGE_TRAINING[k]}: eerst personeel opleiden`,
           url: host ? `/buildings/${host.id}/vehicles/new` : '/',
         };
       });
