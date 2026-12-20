@@ -143,7 +143,7 @@
       } catch (e) {
         failed += 1;
         if (/niet gevonden/.test(String(e.message || e))) crewBadPeople.set(String(s.personId), Date.now() + 3600e3);
-        log('crew step failed', s.name, e);
+        log('crew step failed', s.name, `(${s.from != null ? `los van ${s.from}` : 'vrij'} → ${s.to != null ? `${s.to} ${s.caption || ''}` : 'vrij'})`, e);
       }
       done += 1;
       onProgress(done, all.length);

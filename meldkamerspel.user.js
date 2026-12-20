@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      8.4.4
+// @version      8.4.5
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -4585,7 +4585,7 @@
       } catch (e) {
         failed += 1;
         if (/niet gevonden/.test(String(e.message || e))) crewBadPeople.set(String(s.personId), Date.now() + 3600e3);
-        log('crew step failed', s.name, e);
+        log('crew step failed', s.name, `(${s.from != null ? `los van ${s.from}` : 'vrij'} → ${s.to != null ? `${s.to} ${s.caption || ''}` : 'vrij'})`, e);
       }
       done += 1;
       onProgress(done, all.length);
