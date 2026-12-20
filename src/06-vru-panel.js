@@ -399,7 +399,13 @@
         });
         staffNote.append(go);
       }
-      const planNode = await renderPlan(balance, [...expansionSteps(expansionStatus(fireStations, buildings), buildings, vehicles, balance, readWaiting()), ...shortageSteps(readMissionList('#mission_list'), vehicles, buildings, undefined, shortageStats())]);
+      const hospitalInfo = {};
+      await Promise.all(buildings.filter((b) => b.building_type === BUILDING.HOSPITAL).map(async (b) => {
+        const text = (path) => fetch(path, { credentials: 'include' }).then((r) => r.text()).catch(() => '');
+        const [expand, page] = await Promise.all([text(`/buildings/${b.id}/expand`), text(`/buildings/${b.id}`)]);
+        hospitalInfo[b.id] = { options: parseLevelOptions(expand), load: parseHospitalLoad(page) };
+      }));
+      const planNode = await renderPlan(balance, [...hospitalLevelSteps(buildings, hospitalInfo), ...expansionSteps(expansionStatus(fireStations, buildings), buildings, vehicles, balance, readWaiting()), ...shortageSteps(readMissionList('#mission_list'), vehicles, buildings, undefined, shortageStats())]);
       const costNode = renderCostOverview();
       costNode.prepend(renameAllButton());
       costNode.prepend(assignCrewButton());

@@ -58,6 +58,18 @@
     return m ? Number(m[1].replace(/\./g, '')) : null;
   };
 
+  /** Every "Kosten: X Credits - N Coins. Uitbouwen naar level L" option of an expand page: [{ level, cost }]. Pure. */
+  const parseLevelOptions = (html) => {
+    const text = String(html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    return [...text.matchAll(/Kosten: ([\d.]+) Credits - \d+ Coins\. Uitbouwen naar level (\d+)/g)].map((m) => ({ cost: Number(m[1].replace(/\./g, '')), level: Number(m[2]) }));
+  };
+  /** "Er zijn 14 patiënten in het ziekenhuis of onderweg … maximaal 14 patiënten opnemen" of a hospital page. Pure. */
+  const parseHospitalLoad = (html) => {
+    const text = String(html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    const m = text.match(/Er zijn (\d+) patiënten in het ziekenhuis of onderweg.*?maximaal (\d+) patiënten/);
+    return m ? { patients: Number(m[1]), max: Number(m[2]) } : null;
+  };
+
   /** `vehicle_type` ids we rely on. */
   const VEHICLE_TYPE = { AMBULANCE: 16, DA_NOODHULP: 22 };
 

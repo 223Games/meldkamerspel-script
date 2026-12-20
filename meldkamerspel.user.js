@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.98.0
+// @version      7.99.1
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -249,6 +249,18 @@
   const parseNextLevelPrice = (html) => {
     const m = String(html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').match(/Kosten: ([\d.]+) Credits - \d+ Coins\. Uitbouwen naar level/);
     return m ? Number(m[1].replace(/\./g, '')) : null;
+  };
+
+  /** Every "Kosten: X Credits - N Coins. Uitbouwen naar level L" option of an expand page: [{ level, cost }]. Pure. */
+  const parseLevelOptions = (html) => {
+    const text = String(html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    return [...text.matchAll(/Kosten: ([\d.]+) Credits - \d+ Coins\. Uitbouwen naar level (\d+)/g)].map((m) => ({ cost: Number(m[1].replace(/\./g, '')), level: Number(m[2]) }));
+  };
+  /** "Er zijn 14 patiënten in het ziekenhuis of onderweg … maximaal 14 patiënten opnemen" of a hospital page. Pure. */
+  const parseHospitalLoad = (html) => {
+    const text = String(html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    const m = text.match(/Er zijn (\d+) patiënten in het ziekenhuis of onderweg.*?maximaal (\d+) patiënten/);
+    return m ? { patients: Number(m[1]), max: Number(m[2]) } : null;
   };
 
   /** `vehicle_type` ids we rely on. */
@@ -3020,7 +3032,13 @@
         });
         staffNote.append(go);
       }
-      const planNode = await renderPlan(balance, [...expansionSteps(expansionStatus(fireStations, buildings), buildings, vehicles, balance, readWaiting()), ...shortageSteps(readMissionList('#mission_list'), vehicles, buildings, undefined, shortageStats())]);
+      const hospitalInfo = {};
+      await Promise.all(buildings.filter((b) => b.building_type === BUILDING.HOSPITAL).map(async (b) => {
+        const text = (path) => fetch(path, { credentials: 'include' }).then((r) => r.text()).catch(() => '');
+        const [expand, page] = await Promise.all([text(`/buildings/${b.id}/expand`), text(`/buildings/${b.id}`)]);
+        hospitalInfo[b.id] = { options: parseLevelOptions(expand), load: parseHospitalLoad(page) };
+      }));
+      const planNode = await renderPlan(balance, [...hospitalLevelSteps(buildings, hospitalInfo), ...expansionSteps(expansionStatus(fireStations, buildings), buildings, vehicles, balance, readWaiting()), ...shortageSteps(readMissionList('#mission_list'), vehicles, buildings, undefined, shortageStats())]);
       const costNode = renderCostOverview();
       costNode.prepend(renameAllButton());
       costNode.prepend(assignCrewButton());
@@ -7687,6 +7705,31 @@ ${rows
     { key: 'meander', name: 'Meander Medisch Centrum Amersfoort', addr: 'Maatweg 3, Amersfoort' },
   ];
   const HOSPITAL_EXTRA_MAX = 3;
+  /**
+   * Level-up steps for your own hospitals (more beds). `info` = { buildingId: { options: [{ level, cost }], load: { patients, max } } }
+   * as read from each hospital's expand and detail page. Takes the option with the cheapest price per level (the game sells
+   * several levels at once for less); a full emergency department (patients >= max) makes the step much more valuable. Pure.
+   */
+  function hospitalLevelSteps(buildings, info) {
+    return buildings
+      .filter((b) => b.building_type === BUILDING.HOSPITAL)
+      .map((b) => {
+        const { options = [], load } = info[b.id] || {};
+        const gains = options.map((o) => ({ ...o, gain: o.level - (b.level || 0) })).filter((o) => o.gain > 0 && o.cost > 0);
+        const best = gains.sort((x, y) => x.cost / x.gain - y.cost / y.gain)[0];
+        if (!best) return null;
+        const full = load && load.patients >= load.max;
+        const fill = load?.max ? Math.min(1, load.patients / load.max) : 0.5;
+        return {
+          tier: 2, kind: 'level', key: 'hospital', icon: '🏥', title: b.caption.trim(), b, cost: best.cost,
+          value: 10 + Math.round(40 * fill) + (full ? 20 : 0),
+          action: `level ${b.level || 0} → ${best.level} (${best.gain} level${best.gain > 1 ? 's' : ''} meer bedden): ${formatCredits(best.cost)}`,
+          why: `${load ? `${load.patients} van ${load.max} bedden bezet${full ? ' — de SEH is vol, ambulances moeten verder rijden' : ''}` : 'bezetting onbekend'} · ${formatCredits(Math.round(best.cost / best.gain))} per level`,
+          url: `/buildings/${b.id}/expand`,
+        };
+      })
+      .filter(Boolean);
+  }
   /** Real hospitals you do not own yet (an owned one with an unknown name uses up the first free place). Pure. */
   function missingHospitals(buildings) {
     const owned = buildings.filter((b) => b.building_type === BUILDING.HOSPITAL);
