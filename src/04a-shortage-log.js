@@ -68,3 +68,18 @@
   }
 
   // Requirement key (einsaetze.json) -> how to recognise it
+
+  // Readable names for the game's category keys (the log stores the game's own key, e.g. "gwmess")
+  const SHORTAGE_NAMES = {
+    water_tankers: 'WT/SL (watertankwagen of slangenwagen)',
+    gwmess: 'VEB (DB-VEB, Verkenningseenheid)',
+    mobile_command_vehicles: 'HOvD (DA-HOD, Hoofd Officier van Dienst)',
+    hazmat_vehicles: 'AGS (DA-AGS, Adviseur Gevaarlijke Stoffen)',
+    elw3: 'CO (Commandovoertuig)',
+    firetrucks: 'TS (tankautospuit)',
+    platform_trucks: 'AL (autoladder)',
+    battalion_chief_vehicles: 'OvD (Officier van Dienst)',
+    heavy_rescue_vehicles: 'HV (hulpverleningsvoertuig)',
+    mobile_air_vehicles: 'AB (adembescherming)',
+  };
+  const shortageLabel = (cat) => SHORTAGE_LABELS[cat]?.[0] || (typeof DISPATCH_CATEGORIES !== 'undefined' && DISPATCH_CATEGORIES[cat]?.label) || cat;

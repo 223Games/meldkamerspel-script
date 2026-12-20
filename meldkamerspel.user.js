@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.93.0
+// @version      7.94.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -755,6 +755,21 @@
   }
 
   // Requirement key (einsaetze.json) -> how to recognise it
+
+  // Readable names for the game's category keys (the log stores the game's own key, e.g. "gwmess")
+  const SHORTAGE_NAMES = {
+    water_tankers: 'WT/SL (watertankwagen of slangenwagen)',
+    gwmess: 'VEB (DB-VEB, Verkenningseenheid)',
+    mobile_command_vehicles: 'HOvD (DA-HOD, Hoofd Officier van Dienst)',
+    hazmat_vehicles: 'AGS (DA-AGS, Adviseur Gevaarlijke Stoffen)',
+    elw3: 'CO (Commandovoertuig)',
+    firetrucks: 'TS (tankautospuit)',
+    platform_trucks: 'AL (autoladder)',
+    battalion_chief_vehicles: 'OvD (Officier van Dienst)',
+    heavy_rescue_vehicles: 'HV (hulpverleningsvoertuig)',
+    mobile_air_vehicles: 'AB (adembescherming)',
+  };
+  const shortageLabel = (cat) => SHORTAGE_LABELS[cat]?.[0] || (typeof DISPATCH_CATEGORIES !== 'undefined' && DISPATCH_CATEGORIES[cat]?.label) || cat;
 
   /* ---------- Not-owned log: vehicles missions asked for that you don't have at all ---------- */
 
@@ -6034,10 +6049,6 @@ ${rows
           .map(([id, n]) => ({ name: names[id] || `type ${id}`, n, total: n * (catalog[id] || 0) }))
           .sort((a, b) => b.total - a.total)
           .slice(0, 5);
-        const shortages = Object.entries(shortageStats())
-          .map(([cat, st]) => `${SHORTAGE_LABELS[cat]?.[0] || cat} ${st.missions}×`)
-          .join(', ');
-
         const fmt = (n) => (n === null ? '<span class="text-muted">nog geen meting</span>' : formatCredits(n));
         wrap.innerHTML = `
           <table class="table table-condensed" style="margin:0;background:transparent">
@@ -6048,13 +6059,16 @@ ${rows
             <tr><td>Volgende post</td><td>${formatCredits(nextStation)} (klein) · saldo ${formatCredits(balance)}${
           perDay > 0 && balance < nextStation ? ` · ±${Math.ceil((nextStation - balance) / perDay)} dag(en) sparen` : ''
         }</td></tr>
-            <tr><td>Tekorten (7 d)</td><td>${escapeHtml(shortages || 'geen')}</td></tr>
+            <tr><td>Tekorten (7 d)</td><td id="mks-shortage-overview"><em>laden…</em></td></tr>
           </table>
           ${
             top.length
               ? `<small><b>Best betaald (30 d):</b> ${top.map((t) => `${escapeHtml(t.name)} ${t.n}× (±${formatCredits(t.total)})`).join(' · ')}</small>`
               : '<small class="text-muted">Afgeronde meldingen worden vanaf nu bijgehouden.</small>'
           }`;
+        renderShortageOverview(wrap.querySelector('#mks-shortage-overview')).catch(() => {
+          wrap.querySelector('#mks-shortage-overview').textContent = Object.entries(shortageStats()).map(([cat, st]) => `${shortageLabel(cat)} ${st.missions}×`).join(', ') || 'geen';
+        });
       } catch (e) {
         console.error('[MKS→HA] Report failed', e);
         wrap.innerHTML = `<div class="alert alert-danger">Rapport mislukt: ${escapeHtml(e.message)}</div>`;
@@ -8233,6 +8247,42 @@ ${rows
           url: host ? `/buildings/${host.id}/vehicles/new` : '/',
         };
       });
+  }
+
+  /**
+   * Per category you were short of in the last 7 days: how many missions, what you own and at which posts, and which
+   * OPEN missions miss it right now. Pure (vehicles, buildings and missions are passed in).
+   */
+  function shortageOverview(stats, vehicles, buildings, missions) {
+    const name = Object.fromEntries(buildings.map((b) => [b.id, b.caption]));
+    return Object.entries(stats)
+      .map(([cat, st]) => {
+        const mine = vehicles.filter((v) => vehicleCategories(v).includes(cat));
+        const perPost = {};
+        mine.forEach((v) => (perPost[name[v.building_id] || '?'] = (perPost[name[v.building_id] || '?'] || 0) + 1));
+        const open = missions
+          .filter((m) => m.state !== 'green' && (m.missing?.missing?.[cat] || 0) > 0)
+          .map((m) => ({ id: m.id, caption: m.caption, missing: m.missing.missing[cat] }));
+        return { cat, label: shortageLabel(cat), full: SHORTAGE_NAMES[cat] || shortageLabel(cat), missions: st.missions, vehicles: st.vehicles, owned: mine.length, perPost, open };
+      })
+      .sort((a, b) => b.open.length - a.open.length || b.missions - a.missions);
+  }
+
+  async function renderShortageOverview(cell) {
+    const [vehicles, buildings] = await Promise.all([fetchJson('/api/vehicles'), fetchJson('/api/buildings')]);
+    const rows = shortageOverview(shortageStats(), vehicles, buildings, readMissionList('#mission_list'));
+    if (!rows.length) {
+      cell.textContent = 'geen';
+      return;
+    }
+    const short = (c) => c.replace(/^BRW 09-/, '');
+    cell.innerHTML = rows
+      .map((r) => {
+        const posts = Object.entries(r.perPost).map(([c, n]) => `${short(c)}${n > 1 ? ` (${n}×)` : ''}`).join(', ');
+        const open = r.open.length ? `<br><small>🔴 nu open (${r.open.length}): ${r.open.slice(0, 6).map((m) => `${escapeHtml(m.caption)}${m.missing > 1 ? ` (${m.missing}×)` : ''}`).join(' · ')}${r.open.length > 6 ? ' …' : ''}</small>` : '';
+        return `<div style="margin-bottom:4px"><b>${escapeHtml(r.label)}</b> ${r.missions}× <small class="text-muted">(${escapeHtml(r.full)}) · jij hebt er ${r.owned}${posts ? `: ${escapeHtml(posts)}` : ''}</small>${open}</div>`;
+      })
+      .join('');
   }
   /* ------------------------------------------------------------------ */
   /* Who has to be trained: owned police/ambulance specials without crew  */

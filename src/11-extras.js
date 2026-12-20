@@ -390,10 +390,6 @@
           .map(([id, n]) => ({ name: names[id] || `type ${id}`, n, total: n * (catalog[id] || 0) }))
           .sort((a, b) => b.total - a.total)
           .slice(0, 5);
-        const shortages = Object.entries(shortageStats())
-          .map(([cat, st]) => `${SHORTAGE_LABELS[cat]?.[0] || cat} ${st.missions}×`)
-          .join(', ');
-
         const fmt = (n) => (n === null ? '<span class="text-muted">nog geen meting</span>' : formatCredits(n));
         wrap.innerHTML = `
           <table class="table table-condensed" style="margin:0;background:transparent">
@@ -404,13 +400,16 @@
             <tr><td>Volgende post</td><td>${formatCredits(nextStation)} (klein) · saldo ${formatCredits(balance)}${
           perDay > 0 && balance < nextStation ? ` · ±${Math.ceil((nextStation - balance) / perDay)} dag(en) sparen` : ''
         }</td></tr>
-            <tr><td>Tekorten (7 d)</td><td>${escapeHtml(shortages || 'geen')}</td></tr>
+            <tr><td>Tekorten (7 d)</td><td id="mks-shortage-overview"><em>laden…</em></td></tr>
           </table>
           ${
             top.length
               ? `<small><b>Best betaald (30 d):</b> ${top.map((t) => `${escapeHtml(t.name)} ${t.n}× (±${formatCredits(t.total)})`).join(' · ')}</small>`
               : '<small class="text-muted">Afgeronde meldingen worden vanaf nu bijgehouden.</small>'
           }`;
+        renderShortageOverview(wrap.querySelector('#mks-shortage-overview')).catch(() => {
+          wrap.querySelector('#mks-shortage-overview').textContent = Object.entries(shortageStats()).map(([cat, st]) => `${shortageLabel(cat)} ${st.missions}×`).join(', ') || 'geen';
+        });
       } catch (e) {
         console.error('[MKS→HA] Report failed', e);
         wrap.innerHTML = `<div class="alert alert-danger">Rapport mislukt: ${escapeHtml(e.message)}</div>`;

@@ -44,3 +44,39 @@
         };
       });
   }
+
+  /**
+   * Per category you were short of in the last 7 days: how many missions, what you own and at which posts, and which
+   * OPEN missions miss it right now. Pure (vehicles, buildings and missions are passed in).
+   */
+  function shortageOverview(stats, vehicles, buildings, missions) {
+    const name = Object.fromEntries(buildings.map((b) => [b.id, b.caption]));
+    return Object.entries(stats)
+      .map(([cat, st]) => {
+        const mine = vehicles.filter((v) => vehicleCategories(v).includes(cat));
+        const perPost = {};
+        mine.forEach((v) => (perPost[name[v.building_id] || '?'] = (perPost[name[v.building_id] || '?'] || 0) + 1));
+        const open = missions
+          .filter((m) => m.state !== 'green' && (m.missing?.missing?.[cat] || 0) > 0)
+          .map((m) => ({ id: m.id, caption: m.caption, missing: m.missing.missing[cat] }));
+        return { cat, label: shortageLabel(cat), full: SHORTAGE_NAMES[cat] || shortageLabel(cat), missions: st.missions, vehicles: st.vehicles, owned: mine.length, perPost, open };
+      })
+      .sort((a, b) => b.open.length - a.open.length || b.missions - a.missions);
+  }
+
+  async function renderShortageOverview(cell) {
+    const [vehicles, buildings] = await Promise.all([fetchJson('/api/vehicles'), fetchJson('/api/buildings')]);
+    const rows = shortageOverview(shortageStats(), vehicles, buildings, readMissionList('#mission_list'));
+    if (!rows.length) {
+      cell.textContent = 'geen';
+      return;
+    }
+    const short = (c) => c.replace(/^BRW 09-/, '');
+    cell.innerHTML = rows
+      .map((r) => {
+        const posts = Object.entries(r.perPost).map(([c, n]) => `${short(c)}${n > 1 ? ` (${n}×)` : ''}`).join(', ');
+        const open = r.open.length ? `<br><small>🔴 nu open (${r.open.length}): ${r.open.slice(0, 6).map((m) => `${escapeHtml(m.caption)}${m.missing > 1 ? ` (${m.missing}×)` : ''}`).join(' · ')}${r.open.length > 6 ? ' …' : ''}</small>` : '';
+        return `<div style="margin-bottom:4px"><b>${escapeHtml(r.label)}</b> ${r.missions}× <small class="text-muted">(${escapeHtml(r.full)}) · jij hebt er ${r.owned}${posts ? `: ${escapeHtml(posts)}` : ''}</small>${open}</div>`;
+      })
+      .join('');
+  }
