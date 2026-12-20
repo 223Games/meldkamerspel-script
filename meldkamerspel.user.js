@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      8.4.1
+// @version      8.4.2
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -8685,8 +8685,15 @@ ${rows
   /* ------------------------------------------------------------------ */
 
   // Shop prices (credits) read from the vehicle shop, Dec 2026; other kinds fall back to an estimate
-  const SHORTAGE_PRICE = { mobile_command_vehicles: 25500, elw3: 27500 };
-  const SHORTAGE_TRAINING = { mobile_command_vehicles: 'Hoofd Officier van Dienst - Brandweer (brandweeracademie)', elw3: 'speciale opleiding (zie de winkel)' };
+  const SHORTAGE_PRICE = { mobile_command_vehicles: 25500, elw3: 27500, water_tankers: 17000, gwmess: 18300, hazmat_vehicles: 19200 };
+  // Education the shop names for the vehicle (blue bar); null = none needed, anyone can drive it (WT/SL)
+  const SHORTAGE_TRAINING = {
+    mobile_command_vehicles: 'Hoofd Officier van Dienst - Brandweer (brandweeracademie)',
+    elw3: 'Brandweerchauffeur-zwaar (brandweeracademie)',
+    hazmat_vehicles: 'Adviseur Gevaarlijke Stoffen (brandweeracademie)',
+    gwmess: 'Verkenningseenheid Brandweer (brandweeracademie)',
+    water_tankers: null,
+  };
   const SHORTAGE_MIN_WAITING = 3; // at least this many open missions must wait for the same kind
   const SHORTAGE_MAX_EXTRA = 6;
 
@@ -8726,7 +8733,7 @@ ${rows
           tier: 1, kind: 'special', key: 'fire', icon: '🚨', title: `Tekort ${label}`, b: host,
           value: 20 + 8 * n + Math.min(40, (locked[k] || 0) / 2), cost: extra * SHORTAGE_PRICE[k],
           action: `${extra} extra ${label} kopen`,
-          why: `${n} meldingen (open of de laatste 7 dagen) misten een ${label} en je hebt er ${owned[k] || 0}: ${locked[k] || 0} voertuigen staan daardoor vast · ${formatCredits(SHORTAGE_PRICE[k])} per stuk · 🎓 ${SHORTAGE_TRAINING[k]}: eerst personeel opleiden`,
+          why: `${n} meldingen (open of de laatste 7 dagen) misten een ${label} en je hebt er ${owned[k] || 0}: ${locked[k] || 0} voertuigen staan daardoor vast · ${formatCredits(SHORTAGE_PRICE[k])} per stuk · ${SHORTAGE_TRAINING[k] ? `🎓 ${SHORTAGE_TRAINING[k]}: eerst personeel opleiden` : '👷 geen speciale opleiding nodig'}`,
           url: host ? `/buildings/${host.id}/vehicles/new` : '/',
         };
       });
