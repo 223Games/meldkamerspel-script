@@ -3,13 +3,14 @@
   /* ------------------------------------------------------------------ */
 
   // Shop prices (credits) read from the vehicle shop, Dec 2026; other kinds fall back to an estimate
-  const SHORTAGE_PRICE = { mobile_command_vehicles: 25500, elw3: 27500, water_tankers: 17000, gwmess: 18300, hazmat_vehicles: 19200 };
+  const SHORTAGE_PRICE = { mobile_command_vehicles: 25500, elw3: 27500, water_tankers: 17000, gwmess: 18300, hazmat_vehicles: 19200, spokesman: 15000 };
   // Education the shop names for the vehicle (blue bar); null = none needed, anyone can drive it (WT/SL)
   const SHORTAGE_TRAINING = {
     mobile_command_vehicles: 'Hoofd Officier van Dienst - Brandweer (brandweeracademie)',
     elw3: 'Brandweerchauffeur-zwaar (brandweeracademie)',
     hazmat_vehicles: 'Adviseur Gevaarlijke Stoffen (brandweeracademie)',
     gwmess: 'Verkenningseenheid Brandweer (brandweeracademie)',
+    spokesman: 'Voorlichter (brandweeracademie)',
     water_tankers: null,
   };
   const SHORTAGE_MIN_WAITING = 3; // at least this many open missions must wait for the same kind
@@ -48,7 +49,7 @@
         const home = vehicles.find((v) => vehicleCategories(v).includes(k));
         const host = buildings.find((b) => b.id === (home && stationOf(home))) || buildings.find((b) => b.building_type === BUILDING.FIRE);
         return {
-          tier: 1, kind: 'special', key: 'fire', icon: '🚨', title: `Tekort ${label}`, b: host,
+          tier: 1, kind: 'special', key: 'fire', shortage: true, icon: '🚨', title: `Tekort ${label}`, b: host,
           value: 20 + 8 * n + Math.min(40, (locked[k] || 0) / 2), cost: extra * SHORTAGE_PRICE[k],
           action: `${extra} extra ${label} kopen`,
           why: `${n} meldingen (open of de laatste 7 dagen) misten een ${label} en je hebt er ${owned[k] || 0}: ${locked[k] || 0} voertuigen staan daardoor vast · ${formatCredits(SHORTAGE_PRICE[k])} per stuk · ${SHORTAGE_TRAINING[k] ? `🎓 ${SHORTAGE_TRAINING[k]}: eerst personeel opleiden` : '👷 geen speciale opleiding nodig'}`,

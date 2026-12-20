@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      8.4.2
+// @version      8.4.3
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -5055,7 +5055,10 @@
     return { police: !hot('police_cars'), ambulance: !hot('ambulances') };
   }
 
-  function mergePlans(fire, exp, idle = {}) {
+  function mergePlans(fire, expAll, idle = {}) {
+    // Vehicles that open missions are waiting for (WT/SL, VEB, HOvD…) go first: every day without them keeps other vehicles stuck
+    const urgent = expAll.filter((x) => x.shortage).sort((a, b) => b.value - a.value).map((x) => ({ ...x, kind: `exp-${x.kind}` }));
+    const exp = expAll.filter((x) => !x.shortage);
     // Police/ambulance growth steps while that unit has no shortage (nothing short in 7 days, nothing open now) rank far lower
     const unneeded = (x) => idle[planStepCategory({ ...x, kind: `exp-${x.kind}` })] && !(x.kind === 'special' && x.key === 'fire') && !x.edu;
     // A step that waits for a building in progress goes to the back; one whose education cannot be checked ranks lower
@@ -5070,7 +5073,7 @@
       if (f && (!e || rank(f) >= rank(e))) out.push(f), (i += 1);
       else out.push({ ...e, kind: `exp-${e.kind}` }), (j += 1);
     }
-    return out;
+    return [...urgent, ...out];
   }
 
   /** Opens a game page in the game's own lightbox (or a new tab when it is not available). */
@@ -8685,13 +8688,14 @@ ${rows
   /* ------------------------------------------------------------------ */
 
   // Shop prices (credits) read from the vehicle shop, Dec 2026; other kinds fall back to an estimate
-  const SHORTAGE_PRICE = { mobile_command_vehicles: 25500, elw3: 27500, water_tankers: 17000, gwmess: 18300, hazmat_vehicles: 19200 };
+  const SHORTAGE_PRICE = { mobile_command_vehicles: 25500, elw3: 27500, water_tankers: 17000, gwmess: 18300, hazmat_vehicles: 19200, spokesman: 15000 };
   // Education the shop names for the vehicle (blue bar); null = none needed, anyone can drive it (WT/SL)
   const SHORTAGE_TRAINING = {
     mobile_command_vehicles: 'Hoofd Officier van Dienst - Brandweer (brandweeracademie)',
     elw3: 'Brandweerchauffeur-zwaar (brandweeracademie)',
     hazmat_vehicles: 'Adviseur Gevaarlijke Stoffen (brandweeracademie)',
     gwmess: 'Verkenningseenheid Brandweer (brandweeracademie)',
+    spokesman: 'Voorlichter (brandweeracademie)',
     water_tankers: null,
   };
   const SHORTAGE_MIN_WAITING = 3; // at least this many open missions must wait for the same kind
@@ -8730,7 +8734,7 @@ ${rows
         const home = vehicles.find((v) => vehicleCategories(v).includes(k));
         const host = buildings.find((b) => b.id === (home && stationOf(home))) || buildings.find((b) => b.building_type === BUILDING.FIRE);
         return {
-          tier: 1, kind: 'special', key: 'fire', icon: '🚨', title: `Tekort ${label}`, b: host,
+          tier: 1, kind: 'special', key: 'fire', shortage: true, icon: '🚨', title: `Tekort ${label}`, b: host,
           value: 20 + 8 * n + Math.min(40, (locked[k] || 0) / 2), cost: extra * SHORTAGE_PRICE[k],
           action: `${extra} extra ${label} kopen`,
           why: `${n} meldingen (open of de laatste 7 dagen) misten een ${label} en je hebt er ${owned[k] || 0}: ${locked[k] || 0} voertuigen staan daardoor vast · ${formatCredits(SHORTAGE_PRICE[k])} per stuk · ${SHORTAGE_TRAINING[k] ? `🎓 ${SHORTAGE_TRAINING[k]}: eerst personeel opleiden` : '👷 geen speciale opleiding nodig'}`,

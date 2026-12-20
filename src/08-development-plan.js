@@ -384,7 +384,10 @@
     return { police: !hot('police_cars'), ambulance: !hot('ambulances') };
   }
 
-  function mergePlans(fire, exp, idle = {}) {
+  function mergePlans(fire, expAll, idle = {}) {
+    // Vehicles that open missions are waiting for (WT/SL, VEB, HOvD…) go first: every day without them keeps other vehicles stuck
+    const urgent = expAll.filter((x) => x.shortage).sort((a, b) => b.value - a.value).map((x) => ({ ...x, kind: `exp-${x.kind}` }));
+    const exp = expAll.filter((x) => !x.shortage);
     // Police/ambulance growth steps while that unit has no shortage (nothing short in 7 days, nothing open now) rank far lower
     const unneeded = (x) => idle[planStepCategory({ ...x, kind: `exp-${x.kind}` })] && !(x.kind === 'special' && x.key === 'fire') && !x.edu;
     // A step that waits for a building in progress goes to the back; one whose education cannot be checked ranks lower
@@ -399,7 +402,7 @@
       if (f && (!e || rank(f) >= rank(e))) out.push(f), (i += 1);
       else out.push({ ...e, kind: `exp-${e.kind}` }), (j += 1);
     }
-    return out;
+    return [...urgent, ...out];
   }
 
   /** Opens a game page in the game's own lightbox (or a new tab when it is not available). */
