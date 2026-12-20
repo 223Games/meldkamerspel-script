@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.99.2
+// @version      7.99.3
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -7795,7 +7795,7 @@ ${rows
           tier: 3, kind: 'build', key: 'hospital', value: (hospitals ? 8 + Math.min(30, posts * 2) : 10 + Math.min(50, (waiting.patients || 0) * 3)) - i, cost: HOSPITAL_PRICE, icon: '🏥',
           title: `Ziekenhuis ${spot.name}`, action: `bouwen (${formatCredits(HOSPITAL_PRICE)})`,
           why: hospitals
-            ? `meer patiëntopslag: je hebt ${hospitals} ziekenhuis${hospitals > 1 ? 'zen' : ''} voor ${posts} ambulanceposten · ${spot.addr}`
+            ? `meer patiëntopslag: je hebt ${hospitals} ${hospitals > 1 ? 'ziekenhuizen' : 'ziekenhuis'} voor ${posts} ambulanceposten · ${spot.addr}`
             : 'geen eigen ziekenhuis: patiënten rijden nu 35-50 km naar het AMC; dit maakt elke ambulance veel sneller weer vrij',
           typeId: 2, spot,
         });
