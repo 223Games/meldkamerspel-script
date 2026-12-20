@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      7.99.3
+// @version      7.99.4
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -254,7 +254,7 @@
   /** Every "Kosten: X Credits - N Coins. Uitbouwen naar level L" option of an expand page: [{ level, cost }]. Pure. */
   const parseLevelOptions = (html) => {
     const text = String(html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-    return [...text.matchAll(/Kosten: ([\d.]+) Credits - \d+ Coins\. Uitbouwen naar level (\d+)/g)].map((m) => ({ cost: Number(m[1].replace(/\./g, '')), level: Number(m[2]) }));
+    return [...text.matchAll(/Kosten: ([\d.]+) Credits(?:\s*-\s*[\d.]+ Coins)?[.\s]*Uitbouwen naar level (\d+)/gi)].map((m) => ({ cost: Number(m[1].replace(/\./g, '')), level: Number(m[2]) }));
   };
   /** "Er zijn 14 patiënten in het ziekenhuis of onderweg … maximaal 14 patiënten opnemen" of a hospital page. Pure. */
   const parseHospitalLoad = (html) => {
