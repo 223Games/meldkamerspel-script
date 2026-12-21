@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      8.6.3
+// @version      8.6.4
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -100,6 +100,7 @@
     { key: 'dispatchAssist', label: 'Alarmeerhulp in meldingsvenster', def: true, needsReload: true },
     { key: 'eventPriority', label: 'Evenementmeldingen bovenaan de prioriteiten en werklijst', def: true },
     { key: 'worklist', label: 'Werklijst: "Alarmeren → volgende uit mijn lijst"', def: false },
+    { key: 'topFirst', label: 'Autopiloot: de 3 meldingen met de hoogste prioriteit mogen ook schaarse voertuigen krijgen als ze nog niet compleet zijn (anders blijft bij schaarste alles staan)', def: true },
     { key: 'completeOnly', label: 'Alleen compleet alarmeren (vrije voertuigen + overtollige voertuigen van andere meldingen doorsturen)', def: false },
     { key: 'autoAlarm', label: 'Autopiloot: meldingen zelf alarmeren (beste opbrengst eerst, alleen als alles vrij is)', def: true },
     { key: 'autoSmartDispatch', label: 'Autopiloot: vastgelopen meldingen automatisch oplossen (voertuigen terughalen + alarmeren)', def: true },
@@ -3692,6 +3693,7 @@
         autoSmartDispatch: ['Vastgelopen meldingen oplossen', 'Voertuigen terughalen en opnieuw alarmeren'],
         skipUnstaffedPolice: ['Politie/ambu overslaan bij tekort', 'Pure politie- of ambulancemeldingen wachten tot je genoeg eenheden hebt'],
         autoAbandonImpossible: ['Onmogelijke meldingen loslaten', 'Voertuigen terug naar post als je een melding nooit kunt voltooien'],
+        topFirst: ['Beste meldingen eerst helpen', 'De 3 hoogste meldingen krijgen ook schaarse voertuigen, zodat er bij drukte altijd iets vertrekt'],
         completeOnly: ['Alleen als alles vrij is', 'Anders de melding overslaan'],
         autoTrain: ['Opleidingen zelf starten', 'Start de eerste les uit de wachtrij voor voertuigen die al stilstaan, met vrij personeel van die post (gratis; het personeel is tijdens de les niet inzetbaar)'],
         autoCrew: ['Voertuigen zelf bemannen', 'Koppelt vrij personeel vast aan politie/ambulance-voertuigen zonder bemanning'],
@@ -10028,6 +10030,7 @@ const SHORTAGE_EXTENSION = { diver_units: 6, diver_trailer: 6 };
     return res.ok ? (partial ? 'partial' : 'sent') : 'error';
   }
 
+  const SMART_TOP_FIRST = 3; // per round: this many missions may use scarce kinds before the rest is held back
   const smartRetryAt = new Map(); // missionId -> earliest next attempt
   const smartShortReason = new Map(); // missionId -> categories that were not free at the last attempt
   const smartSeenType = new Map(); // missionId -> mission type id last seen (to notice escalations)
@@ -10119,7 +10122,8 @@ const SHORTAGE_EXTENSION = { diver_units: 6, diver_trailer: 6 };
     const blocked = {};
     for (const m of candidates) {
       // A mission whose red bar is running is pushed: nothing is held back for other missions
-      const contended = m.urgent > 0 ? new Set() : scarce;
+      // The best few missions may take scarce kinds too: otherwise every kind is "scarce" in a busy game and nothing leaves
+      const contended = m.urgent > 0 || (setting('topFirst') && sent < SMART_TOP_FIRST) ? new Set() : scarce;
       tried += 1;
       const result = await alarmMissionInBackground(m.id, contended).catch((e) => (log('auto alarm', m.id, e), 'error'));
       smartRetryAt.set(m.id, Date.now() + (m.urgent > 0 && result !== 'sent' ? 0.5 : result === 'sent' ? 2 : result === 'partial' ? 1 : result === 'nothing' ? 10 : 3) * 60e3);

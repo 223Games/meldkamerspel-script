@@ -463,6 +463,7 @@
     return res.ok ? (partial ? 'partial' : 'sent') : 'error';
   }
 
+  const SMART_TOP_FIRST = 3; // per round: this many missions may use scarce kinds before the rest is held back
   const smartRetryAt = new Map(); // missionId -> earliest next attempt
   const smartShortReason = new Map(); // missionId -> categories that were not free at the last attempt
   const smartSeenType = new Map(); // missionId -> mission type id last seen (to notice escalations)
@@ -554,7 +555,8 @@
     const blocked = {};
     for (const m of candidates) {
       // A mission whose red bar is running is pushed: nothing is held back for other missions
-      const contended = m.urgent > 0 ? new Set() : scarce;
+      // The best few missions may take scarce kinds too: otherwise every kind is "scarce" in a busy game and nothing leaves
+      const contended = m.urgent > 0 || (setting('topFirst') && sent < SMART_TOP_FIRST) ? new Set() : scarce;
       tried += 1;
       const result = await alarmMissionInBackground(m.id, contended).catch((e) => (log('auto alarm', m.id, e), 'error'));
       smartRetryAt.set(m.id, Date.now() + (m.urgent > 0 && result !== 'sent' ? 0.5 : result === 'sent' ? 2 : result === 'partial' ? 1 : result === 'nothing' ? 10 : 3) * 60e3);
