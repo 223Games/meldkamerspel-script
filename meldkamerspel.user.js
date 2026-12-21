@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      8.5.4
+// @version      8.6.0
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -1164,7 +1164,10 @@
     }
 
     // Patients asking for an ambulance ("We benodigen: ambulance") are not part of the vehicle text: count them here
-    const patientsWaiting = [...doc.querySelectorAll('.mission_patient .alert')].filter((el) => /benodigen:[\s\S]*ambulance/i.test(el.textContent)).length;
+    // Plain patients (no alert, missing_text null) still wait for an ambulance: every patient still on the page that no ambulance is at the scene for counts
+    const patientsAlerted = [...doc.querySelectorAll('.mission_patient .alert')].filter((el) => /benodigen:[\s\S]*ambulance/i.test(el.textContent)).length;
+    const patientsOnPage = doc.querySelectorAll('.mission_patient').length;
+    const patientsWaiting = Math.max(patientsAlerted, Math.max(0, patientsOnPage - (atMission.ambulances || 0)));
     if (patientsWaiting && DISPATCH_CATEGORIES.ambulances) {
       const need = Math.max(0, patientsWaiting - (driving.ambulances || 0));
       if (need > (needed.ambulances || 0)) needed.ambulances = need;

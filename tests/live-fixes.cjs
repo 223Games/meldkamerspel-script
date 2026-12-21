@@ -127,6 +127,18 @@ w.eval('const GM_getValue=window.GM_getValue,GM_setValue=window.GM_setValue,GM_r
   await new Promise((r) => setTimeout(r, 1500));
   const ambSelected = [...ambWin.querySelectorAll('.vehicle_checkbox:checked')].map((c) => c.value);
 
+  // Plain patient (no alert text, as the game renders most of them): still gets the nearest free ambulance
+  const plainWin = new JSDOM(`<a id="mission_help" href="/einsaetze/4"></a><h1 id="missionH1">Gevallen persoon</h1>
+    <div class="mission_patient">Nele H. <div class="progress patient_progress"></div></div>
+    <table id="mission_vehicle_at_mission"><tbody></tbody></table><table id="mission_vehicle_driving"><tbody></tbody></table>
+    <form id="mission-form"><table><tbody id="vehicle_show_table_body_all">
+      <tr class="vehicle_select_table_tr" vehicle_type="Ambulance" data-distance="3"><td><input type="checkbox" class="vehicle_checkbox" vehicle_type_id="16" value="63"></td></tr>
+      <tr class="vehicle_select_table_tr" vehicle_type="Ambulance" data-distance="9"><td><input type="checkbox" class="vehicle_checkbox" vehicle_type_id="16" value="64"></td></tr>
+    </tbody></table></form>`, { url: 'https://www.meldkamerspel.com/missions/79' }).window.document;
+  w.__mks.initDispatchAssistant(plainWin);
+  await new Promise((r) => setTimeout(r, 1500));
+  const plainSelected = [...plainWin.querySelectorAll('.vehicle_checkbox:checked')].map((c) => c.value);
+
   // All-or-nothing: mission needs a TS (free) and a HOvD (owned elsewhere, none free) -> nothing stays ticked, mission skipped
   w.__gm.opt_completeOnly = true;
   const holdWin = new JSDOM(`<a id="mission_help" href="/einsaetze/5"></a><h1 id="missionH1">Grote brand</h1>
@@ -214,6 +226,7 @@ w.eval('const GM_getValue=window.GM_getValue,GM_setValue=window.GM_setValue,GM_r
     worklistRedirects: redirected && gameNextDoc.location.href === '/missions/503' && !w.sessionStorage.getItem('mks_worklist_next'),
     brushRecognised: brushSelected.join() === '52' && !/brush/.test(brushText),
     patientAmbulance: ambSelected.join() === '61',
+    plainPatientAmbulance: plainSelected.join() === '63',
     holdIncomplete: holdTicked === 0 && /Overgeslagen/.test(holdText),
     rietMissingText: (() => { const r = w.__mks.parseMissingVehicles('Missende voertuigen: 1 DB-RI of RIA, 1 DB-VI of VIA'); return r.missing.thatched_firefighting === 1 && r.missing.livestock_hoist === 1 && !r.unknown.length; })(),
     abMissingText: (() => { const r = w.__mks.parseMissingVehicles('Missende voertuigen: 1 Hoofd Officier van Dienst, 1 AB'); return r.missing.mobile_air_vehicles === 1 && !r.unknown.length; })(),
