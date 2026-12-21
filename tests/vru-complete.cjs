@@ -416,6 +416,18 @@ const checks = {
     const s = w.__mks.shortageSteps([mk('m1'), mk('m2'), mk('m3'), mk('m4'), mk('m5')], vs, bs);
     return none.length === 0 && s.length === 1 && /3 extra HOvD/.test(s[0].action) && s[0].cost === 3 * 25500 && s[0].url === '/buildings/9/vehicles/new' && full.length === 1 && full[0].cost > 3 * 25500 && /uitbouwen/.test(full[0].action) && /vol/.test(full[0].why) && full[0].url === '/buildings/9/expand';
   })(),
+  // WOA (type 36) counts as a diver trailer; WO/WOA are bought where the Waterongevallenbestrijding extension (400.000) already is
+  shortageExtension: (() => {
+    const ext = [{ type_id: 6, available: true, caption: 'Waterongevallenbestrijding' }];
+    const vs = [{ id: 1, vehicle_type: 36, building_id: 1 }, ...Array.from({ length: 16 }, (_, i) => ({ id: 10 + i, vehicle_type: 3, building_id: 1 }))];
+    const mission = { id: 'w1', state: 'red', missing: { missing: { diver_trailer: 2 }, unknown: [] } };
+    const withExt = [{ id: 1, building_type: 0, caption: 'BRW 09-01 Amersfoort Centrum', level: 16, extensions: ext }, { id: 2, building_type: 0, caption: 'BRW 09-03 Baarn', level: 5, extensions: [] }];
+    const noExt = withExt.map((b) => ({ ...b, extensions: [] }));
+    const stats = { diver_trailer: { missions: 3 } };
+    const a = w.__mks.shortageSteps([mission], vs, withExt, undefined, stats);
+    const b = w.__mks.shortageSteps([mission], vs, noExt, undefined, stats);
+    return w.__mks.vehicleCategories({ vehicle_type: 36 }).includes('diver_trailer') && a.length === 1 && a[0].url === '/buildings/1/expand' && a[0].cost < 400000 && /al aanwezig/.test(a[0].why) && b.length === 1 && b[0].cost >= 400000 && /uitbreiding/.test(b[0].why);
+  })(),
   trainingNeeds: (() => {
     const b = [{ id: 5, building_type: 3, caption: 'AWB 09-124' }, { id: 6, building_type: 3, caption: 'AWB 09-125' }];
     const vs = [{ id: 1, building_id: 5, caption: 'AWB 09-124 NHT' }, { id: 2, building_id: 6, caption: 'AWB 09-125 NHT' }];

@@ -18,6 +18,8 @@
   const SHORTAGE_MIN_BY_KIND = { diver_trailer: 1 }; // cheap trailer that one mission waits for forever: buy at once
   const SHORTAGE_MIN_WAITING = 3; // at least this many open missions must wait for the same kind
   const SHORTAGE_MAX_EXTRA = 6;
+// Kinds that can only be bought at a station that has this building extension (STATION_EXTENSIONS typeId; 6 = Waterongevallenbestrijding, 400.000)
+const SHORTAGE_EXTENSION = { diver_units: 6, diver_trailer: 6 };
 
   /**
    * Kinds of fire vehicles that several open missions wait for while you own fewer than that. The realistic VRU set
@@ -52,6 +54,8 @@
       withFree: [...stations].sort((x, y) => freeSlotsOf(y) - freeSlotsOf(x))[0],
       levelHost: [...stations].filter((b) => !b.small_building && (b.level || 0) < 23).sort((x, y) => (x.level || 0) - (y.level || 0))[0],
       levelsUsed: 0,
+      claimed: {}, // building id -> free slots already used by an earlier step (extension stations)
+      extLevels: {}, // building id -> levels already added by an earlier step (extension stations)
     };
     return Object.entries(waiting)
       .filter(([k, n]) => n >= (SHORTAGE_MIN_BY_KIND[k] || SHORTAGE_MIN_WAITING) && n > (owned[k] || 0))
@@ -59,22 +63,52 @@
         const extra = Math.min(SHORTAGE_MAX_EXTRA, n - (owned[k] || 0));
         const label = DISPATCH_CATEGORIES[k]?.label || k;
         // Parking is shared by all steps: free slots are used up in plan order, then one station levels up (100.000 per level)
-        const levelsNeeded = Math.max(0, extra - parking.free);
-        parking.free = Math.max(0, parking.free - extra);
-        const host = parking.withFree && freeSlotsOf(parking.withFree) > 0 && levelsNeeded === 0 ? parking.withFree : parking.levelHost || parking.stations[0];
-        const levelHost = parking.levelHost;
+        const ext = SHORTAGE_EXTENSION[k] ? STATION_EXTENSIONS.find((e) => e.typeId === SHORTAGE_EXTENSION[k]) : null;
+        const extHosts = ext ? stations.filter((b) => (b.extensions || []).some((e) => e.type_id === ext.typeId)) : [];
+        let host;
+        let levelHost;
+        let levelsNeeded;
+        let levelBase;
+        let extCost = 0;
+        if (ext && extHosts.length) {
+          // Only stations that already have the extension: no 400.000 again, and use their free slots first
+          const room = (b) => Math.max(0, freeSlotsOf(b) - (parking.claimed[b.id] || 0));
+          const freeHere = extHosts.reduce((n, b) => n + room(b), 0);
+          levelsNeeded = Math.max(0, extra - freeHere);
+          levelHost = extHosts.filter((b) => !b.small_building && (b.level || 0) < 23).sort((x, y) => (x.level || 0) - (y.level || 0))[0];
+          host = extHosts.find((b) => room(b) > 0) || levelHost || extHosts[0];
+          let take = Math.min(extra, freeHere);
+          extHosts.forEach((b) => {
+            const t = Math.min(take, room(b));
+            if (t > 0) parking.claimed[b.id] = (parking.claimed[b.id] || 0) + t;
+            take -= t;
+          });
+          parking.free = Math.max(0, parking.free - Math.min(extra, freeHere));
+          levelBase = levelHost ? (levelHost.level || 0) + (parking.extLevels[levelHost.id] || 0) : 0;
+          if (levelHost) parking.extLevels[levelHost.id] = (parking.extLevels[levelHost.id] || 0) + levelsNeeded;
+        } else {
+          levelsNeeded = Math.max(0, extra - parking.free);
+          parking.free = Math.max(0, parking.free - extra);
+          host = parking.withFree && freeSlotsOf(parking.withFree) > 0 && levelsNeeded === 0 ? parking.withFree : parking.levelHost || parking.stations[0];
+          levelHost = parking.levelHost;
+          levelBase = (levelHost?.level || 0) + parking.levelsUsed;
+          parking.levelsUsed += levelsNeeded;
+          if (ext) extCost = ext.price; // nobody has the extension yet: it has to be bought first
+        }
         let levelCost = 0;
-        for (let i = 0; i < levelsNeeded && levelHost; i++) levelCost += levelStepPrice((levelHost.level || 0) + parking.levelsUsed + i);
-        parking.levelsUsed += levelsNeeded;
+        for (let i = 0; i < levelsNeeded && levelHost; i++) levelCost += levelStepPrice(levelBase + i);
         const levelNote = levelsNeeded && levelHost
-          ? ` · ⚠️ alle kazernes zitten vol: eerst ${levelsNeeded}× level omhoog op ${shortPost(levelHost.caption)} (level ${(levelHost.level || 0) + parking.levelsUsed - levelsNeeded} → ${(levelHost.level || 0) + parking.levelsUsed}, ${formatCredits(levelCost)})`
-          : '';
+          ? ` · ⚠️ ${ext && extHosts.length ? 'de kazernes met de uitbreiding' : 'alle kazernes'} zitten vol: eerst ${levelsNeeded}× level omhoog op ${shortPost(levelHost.caption)} (level ${levelBase} → ${levelBase + levelsNeeded}, ${formatCredits(levelCost)})`
+          : levelsNeeded && ext && extHosts.length
+            ? ' · ⚠️ de kazernes met de uitbreiding zitten vol en kunnen niet verder uitbouwen'
+            : '';
+        const extNote = extCost ? ` · 🏗️ eerst uitbreiding ${ext.name} op ${shortPost(host?.caption || '')} (${formatCredits(extCost)})` : ext && extHosts.length ? ` · ✅ ${ext.name} al aanwezig op ${shortPost(host?.caption || '')}` : '';
         return {
           tier: 1, kind: 'special', key: 'fire', shortage: true, icon: '🚨', title: `Tekort ${label}`, b: host,
-          value: 20 + 8 * n + Math.min(40, (locked[k] || 0) / 2), cost: extra * SHORTAGE_PRICE[k] + levelCost,
-          action: `${extra} extra ${label} kopen${levelsNeeded ? ` (+ ${levelsNeeded}× kazerne uitbouwen)` : ''}`,
-          why: `${n} meldingen (open of de laatste 7 dagen) misten een ${label} en je hebt er ${owned[k] || 0}: ${locked[k] || 0} voertuigen staan daardoor vast · ${formatCredits(SHORTAGE_PRICE[k])} per stuk · ${SHORTAGE_TRAINING[k] ? `🎓 ${SHORTAGE_TRAINING[k]}: eerst personeel opleiden` : (k === 'diver_trailer' ? '🔗 aanhanger: hangt achter een WO of TS 8/9, geen eigen bemanning' : '👷 geen speciale opleiding nodig')}${levelNote}`,
-          url: host ? (levelsNeeded ? `/buildings/${host.id}/expand` : `/buildings/${host.id}/vehicles/new`) : '/',
+          value: 20 + 8 * n + Math.min(40, (locked[k] || 0) / 2), cost: extra * SHORTAGE_PRICE[k] + levelCost + extCost,
+          action: `${extra} extra ${label} kopen${levelsNeeded ? ` (+ ${levelsNeeded}× kazerne uitbouwen)` : ''}${extCost ? ' (+ uitbreiding)' : ''}`,
+          why: `${n} meldingen (open of de laatste 7 dagen) misten een ${label} en je hebt er ${owned[k] || 0}: ${locked[k] || 0} voertuigen staan daardoor vast · ${formatCredits(SHORTAGE_PRICE[k])} per stuk · ${SHORTAGE_TRAINING[k] ? `🎓 ${SHORTAGE_TRAINING[k]}: eerst personeel opleiden` : (k === 'diver_trailer' ? '🔗 aanhanger: hangt achter een WO of TS 8/9, geen eigen bemanning' : '👷 geen speciale opleiding nodig')}${levelNote}${extNote}`,
+          url: host ? (levelsNeeded && levelHost ? `/buildings/${levelHost.id}/expand` : `/buildings/${host.id}/vehicles/new`) : '/',
         };
       });
   }
