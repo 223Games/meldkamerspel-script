@@ -5,7 +5,7 @@ const { JSDOM } = require('jsdom');
 const path = require('path');
 
 const code = require('fs').readFileSync(path.join(__dirname, '..', 'meldkamerspel.user.js'), 'utf8');
-const expose = 'window.__mks = { updateCoverageMap, returnSurplusVehicles, initDispatchAssistant, holdMission, shortText, parseMissingVehicles, addWorklistButton, followWorklist };\n})();';
+const expose = 'window.__mks = { alarmMissionInBackground, updateCoverageMap, returnSurplusVehicles, initDispatchAssistant, holdMission, shortText, parseMissingVehicles, addWorklistButton, followWorklist };\n})();';
 const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, `\n${expose}`);
 if (body === code) throw new Error('footer not found');
 
@@ -49,8 +49,17 @@ const w = dom.window;
 const errors = [];
 w.console.error = (...a) => errors.push(a.map(String).join(' '));
 const requested = [];
-w.fetch = async (url) => {
+const posted = [];
+const waterPage = (id, need, has, missing, rows) => `<a id="mission_help" href="/einsaetze/9"></a><h1 id="missionH1">Brand</h1><div id="missing_text">We missen: ${missing} L. water</div>
+  <div data-need_water="${need}"></div><div class="mission_water_bar_at_mission_${id}" data-water-has="${has}"></div><div class="mission_water_bar_driving_${id}" data-water-has="0"></div>
+  <table id="mission_vehicle_at_mission"><tbody><tr><td><a href="/vehicles/50" vehicle_type_id="17">BRW 09-4431 TS</a></td></tr></tbody></table><table id="mission_vehicle_driving"><tbody></tbody></table>
+  <form id="mission-form" action="/missions/${id}/alarm"><table><tbody id="vehicle_show_table_body_all">${rows.map((v, i) => `<tr class="vehicle_select_table_tr" vehicle_type="TS 6/7" data-distance="${i + 1}"><td><input type="checkbox" class="vehicle_checkbox" name="vehicle_ids[]" vehicle_type_id="17" wasser_amount="2000" value="${v}"></td></tr>`).join('')}</tbody></table></form>`;
+w.fetch = async (url, opts) => {
   requested.push(String(url));
+  if (/^\/missions\/91\/alarm/.test(String(url))) return (posted.push([...opts.body.getAll('vehicle_ids[]')]), { ok: true, json: async () => ({}), text: async () => '' });
+  if (String(url) === '/missions/91') return { ok: true, text: async () => waterPage(91, 4000, 2000, 2000, [71, 72, 73]) };
+  if (/^\/missions\/92\/alarm/.test(String(url))) return (posted.push(['92']), { ok: true, json: async () => ({}), text: async () => '' });
+  if (String(url) === '/missions/92') return { ok: true, text: async () => waterPage(92, 70000, 25000, 45000, [71, 72, 73]) };
   if (String(url).startsWith('/api/buildings')) return { ok: true, json: async () => [{ id: 100, building_type: 0, caption: 'BRW 09-01 Test', latitude: 52.1, longitude: 5.4 }] };
   if (String(url).startsWith('/api/vehicles')) return { ok: true, json: async () => [{ id: 1, building_id: 100, vehicle_type: 17, fms_real: 2 }, { id: 2, building_id: 100, vehicle_type: 17, fms_real: 3 }] };
   if (String(url).startsWith('/vehicles/21')) return { ok: true, text: async () => '<html><body>type TS 6/7 Water 2000 l Pomp Capaciteit 1500 l/min</body></html>' };
@@ -217,6 +226,10 @@ w.eval('const GM_getValue=window.GM_getValue,GM_setValue=window.GM_setValue,GM_r
   await new Promise((r) => setTimeout(r, 1500));
   const robotMissLogged = /BRB/.test(w.localStorage.getItem('mks_not_owned_v1') || '');
 
+  // Only water missing ("We missen: 2000 L. water"): one TS goes; a 45.000 L akkerbrand does not drain the free TS
+  w.localStorage.setItem('mks_ha_mission_types_v1', JSON.stringify({ ts: Date.now(), data: { 9: { r: {}, c: {} } } }));
+  const waterOnlySent = await w.__mks.alarmMissionInBackground('91');
+  const waterOnlyBig = await w.__mks.alarmMissionInBackground('92');
   const checks = {
     robotSelected: robotSelected.join() === '71,72',
     robotMissLogged,
@@ -227,6 +240,7 @@ w.eval('const GM_getValue=window.GM_getValue,GM_setValue=window.GM_setValue,GM_r
     brushRecognised: brushSelected.join() === '52' && !/brush/.test(brushText),
     patientAmbulance: ambSelected.join() === '61',
     plainPatientAmbulance: plainSelected.join() === '63',
+    waterOnlyMission: waterOnlySent === 'sent' && posted.length === 1 && posted[0].join() === '71' && waterOnlyBig === 'incomplete' && !posted.some((p) => p[0] === '92'),
     holdIncomplete: holdTicked === 0 && /Overgeslagen/.test(holdText),
     rietMissingText: (() => { const r = w.__mks.parseMissingVehicles('Missende voertuigen: 1 DB-RI of RIA, 1 DB-VI of VIA'); return r.missing.thatched_firefighting === 1 && r.missing.livestock_hoist === 1 && !r.unknown.length; })(),
     abMissingText: (() => { const r = w.__mks.parseMissingVehicles('Missende voertuigen: 1 Hoofd Officier van Dienst, 1 AB'); return r.missing.mobile_air_vehicles === 1 && !r.unknown.length; })(),

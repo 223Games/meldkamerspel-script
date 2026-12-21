@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      8.6.2
+// @version      8.6.3
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -9983,7 +9983,9 @@ const SHORTAGE_EXTENSION = { diver_units: 6, diver_trailer: 6 };
       const learned = estimateMinimum(typeId, await loadMissionTypes()).min;
       Object.entries(learned).forEach(([k, n]) => DISPATCH_CATEGORIES[k] && (needed[k] = Math.max(needed[k] || 0, n)));
     }
-    if (!Object.keys(needed).some((k) => needed[k] > 0)) return 'nothing';
+    // Only water or pump capacity missing ("We missen: 2000 L. water"): no vehicle kind is short, but TS/WT still have to go
+    const resourceOnly = !Object.keys(needed).some((k) => needed[k] > 0) && !!doc.querySelector('[data-need_water]') && /L\.?\s*water|pomp/i.test(doc.querySelector('#missing_text')?.textContent || '');
+    if (!resourceOnly && !Object.keys(needed).some((k) => needed[k] > 0)) return 'nothing';
     const allVehicles = await fetchJson('/api/vehicles');
     // Vehicles without any crew are listed as free but cannot drive: take them out of the choice
     const unstaffed = new Set(allVehicles.filter((v) => !isStaffed(v)).map((v) => String(v.id)));
@@ -10002,8 +10004,20 @@ const SHORTAGE_EXTENSION = { diver_units: 6, diver_trailer: 6 };
       ({ selected, short } = selectVehicles(doc, free));
       partial = true;
     }
-    if (!Object.keys(selected).length) return partial ? 'incomplete' : 'nothing';
+    if (!Object.keys(selected).length && !resourceOnly) return partial ? 'incomplete' : 'nothing';
     await selectForResources(doc, typeId).catch(() => []); // adds water/pump vehicles when they are free; never blocks
+    if (resourceOnly) {
+      // Water only: send it when the missing litres are covered by a modest share of the free water vehicles; a 45.000 L
+      // akkerbrand would otherwise drain every free TS and starve the missions that need vehicles
+      const checked = [...doc.querySelectorAll('#mission-form .vehicle_checkbox:checked')];
+      const waterRows = [...doc.querySelectorAll('#vehicle_show_table_body_all .vehicle_checkbox')].filter((c) => parseInt(c.getAttribute('wasser_amount') || '0', 10) > 0).length;
+      const litres = checked.reduce((n, c) => n + (parseInt(c.getAttribute('wasser_amount') || '0', 10) || 0), 0);
+      const missingL = parseInt(((doc.querySelector('#missing_text')?.textContent || '').match(/([\d.]+)\s*L\.?\s*water/i)?.[1] || '0').replace(/\./g, ''), 10) || 0;
+      if (!checked.length || litres < missingL || checked.length > Math.max(2, Math.ceil(waterRows / 3))) {
+        checked.forEach((box) => box.click());
+        return 'incomplete';
+      }
+    }
     const body = new FormData(form);
     body.set('commit', 'Alarmeren');
     const res = await fetch(form.getAttribute('action'), { method: 'POST', body, credentials: 'include' });
