@@ -189,7 +189,8 @@
         if (!s.key) return; // education key unknown: nobody has it yet
         let have = s.boundHere.length;
         // 1. free trained people at this post
-        const free = s.free.filter((p) => !used.has(p.id)).slice(0, Math.max(0, s.full - have));
+        // Only up to the vehicle's minimum crew: filling all seats here fought with the crew plan (base + 1 reserve), which unbound the extras again
+        const free = s.free.filter((p) => !used.has(p.id)).slice(0, Math.max(0, s.need - have));
         if (free.length) {
           free.forEach((p) => used.add(p.id));
           steps.push({ type: 'bind', vehicle: s.vehicle, station: s.station, people: free });
