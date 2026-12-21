@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      8.5.3
+// @version      8.5.4
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -4397,14 +4397,13 @@
    */
   const crewShortUntil = new Map(); // car id -> timestamp before which a car without free people is not re-read
 
-  /** Autopilot: crews cars that stand without personnel; cars that found nobody are retried after 10 minutes. */
+  /**
+   * Autopilot: crews every vehicle that stands without personnel. Uses the same planner as the "Plan maken voor alle
+   * voertuigen" card (crew size per kind, right education first), so the two never fight over the same people.
+   */
   async function autoAssignCrew() {
     if (!setting('autoCrew')) return 0;
-    const res = await assignCrewToCars(() => {}, true);
-    if (res.cars) activityNote('Bemanning', `${res.people} mensen gekoppeld aan ${res.cars} voertuigen${res.short.length ? ` · geen personeel voor ${res.short.length}` : ''}`);
-    // Every other new vehicle (fire, specials with a known education): right education first, topped up with untrained people
-    const extra = await autoCrewNewVehicles().catch((e) => (log('crew new vehicles', e), 0));
-    return res.cars + extra;
+    return autoCrewNewVehicles().catch((e) => (log('crew new vehicles', e), 0));
   }
 
   async function assignCrewToCars(onProgress = () => {}, respectCooldown = false) {
