@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      8.5.2
+// @version      8.5.3
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -10283,9 +10283,11 @@ ${rows
   /* ------------------------------------------------------------------ */
 
   // Specialist kinds that get a call sign "09-<post><suffix>" like the VRU's own (09-0497 CO, 09-0289 VEB, 09-5129 AGS)
-  const FIRE_SPECIALIST_TYPES = new Set([3, 19, 24, 31, 5, 11, 56, 153, 154, 155]);
+  const FIRE_SPECIALIST_TYPES = new Set([3, 19, 24, 31, 5, 11, 56, 10, 34, 153, 154, 155]);
+  // WOA (Waterongevallenaanhanger): its game type id is not known up front, so it is recognised by its caption
+  const isWoaCaption = (caption) => /\bWOA\b|Waterongevallenaanhanger/i.test(caption || '');
   // Suffix guesses for kinds nobody named yet: continues the VRU's trailer numbering (DB-RI 67, RIA 68 → DB-VI 69)
-  const FIRE_SUFFIX_GUESS = { ...SPECIALIST_SUFFIX, 3: '01', 153: '67', 154: '68', 155: '69' };
+  const FIRE_SUFFIX_GUESS = { ...SPECIALIST_SUFFIX, 3: '01', 10: '62', 34: '69', 153: '67', 154: '68', 155: '69', woa: '70' };
 
   /** Most used call-sign suffix per vehicle type, learned from vehicles that already have a VRU name on their own post. Pure. */
   function learnSuffixes(buildings, vehicles) {
@@ -10312,16 +10314,17 @@ ${rows
     const used = new Set(vehicles.map((v) => (v.caption || '').match(/09-(\d{4})\b/)?.[1]).filter(Boolean));
     const plan = [];
     vehicles
-      .filter((v) => FIRE_SPECIALIST_TYPES.has(v.vehicle_type) && posts[v.building_id] && !/09-\d{4}/.test(v.caption || ''))
+      .filter((v) => (FIRE_SPECIALIST_TYPES.has(v.vehicle_type) || isWoaCaption(v.caption)) && posts[v.building_id] && !/09-\d{4}/.test(v.caption || ''))
       .forEach((v) => {
         const code = posts[v.building_id];
-        let n = parseInt(suffixes[v.vehicle_type], 10);
+        const woa = isWoaCaption(v.caption);
+        let n = parseInt(woa ? suffixes.woa : suffixes[v.vehicle_type], 10);
         if (!Number.isFinite(n)) return;
         while (n <= 99 && used.has(`${code}${String(n).padStart(2, '0')}`)) n += 1;
         if (n > 99) return;
         const suffix = `${code}${String(n).padStart(2, '0')}`;
         used.add(suffix);
-        const label = labelOf(v.vehicle_type) || (v.caption || '').trim();
+        const label = woa ? 'WOA' : labelOf(v.vehicle_type) || (v.caption || '').trim();
         plan.push({ id: v.id, from: v.caption, to: `${CONFIG.vru.prefix} 09-${suffix} ${label}`.trim() });
       });
     return plan;
