@@ -435,6 +435,15 @@ const checks = {
     const b = w.__mks.shortageSteps([mission], vs, noExt, undefined, stats);
     return w.__mks.vehicleCategories({ vehicle_type: 36 }).includes('diver_trailer') && a.length === 1 && a[0].url === '/buildings/1/expand' && a[0].cost < 400000 && /al aanwezig/.test(a[0].why) && b.length === 1 && b[0].cost >= 400000 && /uitbreiding/.test(b[0].why);
   })(),
+  // Nearly all AL busy while open missions still miss one: a small busy-based step (max +2) although owned >= missions
+  shortageBusy: (() => {
+    const vs = Array.from({ length: 12 }, (_, i) => ({ id: i + 1, vehicle_type: 2, building_id: 1, fms_real: 4, assigned_personnel_count: 3, target_id: 9 }));
+    const bs = [{ id: 1, building_type: 0, caption: 'BRW 09-01 Eerste', level: 15 }];
+    const mk = (id) => ({ id, state: 'red', missing: { missing: { platform_trucks: 1 }, unknown: [] } });
+    const busy = w.__mks.shortageSteps([mk('a'), mk('b'), mk('c'), mk('d'), mk('e')], vs, bs, undefined, {}, {});
+    const free = w.__mks.shortageSteps([mk('a'), mk('b'), mk('c'), mk('d'), mk('e')], vs.map((v, i) => (i < 6 ? { ...v, fms_real: 2 } : v)), bs, undefined, {}, {});
+    return busy.length === 1 && /2 extra AL/.test(busy[0].action) && /bezet/.test(busy[0].why) && busy[0].cost === 20000 + 0 && free.length === 0;
+  })(),
   // Shortage steps go to posts that already have trained people: free slot there, else level that post up, and a small post stops at level 5
   shortageTrainedHost: (() => {
     const vs = [

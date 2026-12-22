@@ -3,12 +3,13 @@
   /* ------------------------------------------------------------------ */
 
   // Shop prices (credits) read from the vehicle shop, Dec 2026; other kinds fall back to an estimate
-  const SHORTAGE_PRICE = { mobile_command_vehicles: 25500, elw3: 27500, water_tankers: 17000, gwmess: 18300, hazmat_vehicles: 19200, spokesman: 15000, diver_units: 10000, diver_trailer: 9000, thatched_firefighting: 31000, livestock_hoist: 31000 };
+  const SHORTAGE_PRICE = { platform_trucks: 10000, mobile_command_vehicles: 25500, elw3: 27500, water_tankers: 17000, gwmess: 18300, hazmat_vehicles: 19200, spokesman: 15000, diver_units: 10000, diver_trailer: 9000, thatched_firefighting: 31000, livestock_hoist: 31000 };
   // DB-RI and DB-VI are bought together with their trailer (RIA / VIA, 6.000 each): 25.000 + 6.000 per set, 2 parking slots
   const SHORTAGE_TRAILER = { thatched_firefighting: 'RIA', livestock_hoist: 'VIA' };
   const SHORTAGE_SLOTS = { thatched_firefighting: 2, livestock_hoist: 2 };
   // Education the shop names for the vehicle (blue bar); null = none needed, anyone can drive it (WT/SL)
   const SHORTAGE_TRAINING = {
+    platform_trucks: null,
     mobile_command_vehicles: 'Hoofd Officier van Dienst - Brandweer (brandweeracademie)',
     elw3: 'Brandweerchauffeur-zwaar (brandweeracademie)',
     hazmat_vehicles: 'Adviseur Gevaarlijke Stoffen (brandweeracademie)',
@@ -84,6 +85,18 @@
       const m7 = stats7[k]?.missions || 0;
       if (m7 >= (SHORTAGE_MIN_BY_KIND[k] || SHORTAGE_MIN_WAITING) && m7 > (waiting[k] || 0)) waiting[k] = m7;
     });
+    // Busy-based shortage: nearly all of a kind are out (long incidents, exercises) while several open missions still miss it.
+    // The count above cannot see that (12 AL and 12 missions look balanced), so add a small step: at most +2 per round.
+    const openCount = {};
+    const freeOwned = {};
+    missions.filter((m) => m.state !== 'green' && m.missing).forEach((m) => Object.entries(m.missing.missing || {}).forEach(([k, n]) => n > 0 && (openCount[k] = (openCount[k] || 0) + 1)));
+    vehicles.filter((v) => FREE_FMS.has(v.fms_real) && isStaffed(v)).forEach((v) => vehicleCategories(v).forEach((k) => (freeOwned[k] = (freeOwned[k] || 0) + 1)));
+    const busyExtra = {};
+    Object.keys(SHORTAGE_PRICE).forEach((k) => {
+      if (!owned[k] || (openCount[k] || 0) < (SHORTAGE_MIN_BY_KIND[k] || SHORTAGE_MIN_WAITING) || (freeOwned[k] || 0) > Math.floor(owned[k] * 0.1)) return;
+      busyExtra[k] = Math.min(2, Math.ceil(openCount[k] / 4));
+      if (owned[k] + busyExtra[k] > (waiting[k] || 0)) waiting[k] = owned[k] + busyExtra[k];
+    });
     const stations = buildings.filter((b) => b.building_type === BUILDING.FIRE || b.building_type === BUILDING.FIRE_SMALL);
     const claimed = {}; // building id -> free slots already used by an earlier step
     const extLevels = {}; // building id -> levels already added by an earlier step
@@ -109,14 +122,15 @@
     return Object.entries(waiting)
       .filter(([k, n]) => n >= (SHORTAGE_MIN_BY_KIND[k] || SHORTAGE_MIN_WAITING) && n > (owned[k] || 0))
       .flatMap(([k, n]) => {
-        let remaining = Math.min(SHORTAGE_MAX_EXTRA, n - (owned[k] || 0));
+        const busyOnly = !!busyExtra[k] && n <= (owned[k] || 0) + busyExtra[k];
+        let remaining = Math.min(busyOnly ? busyExtra[k] : SHORTAGE_MAX_EXTRA, n - (owned[k] || 0));
         const label = DISPATCH_CATEGORIES[k]?.label || k;
         const ext = SHORTAGE_EXTENSION[k] ? [...STATION_EXTENSIONS, ...PLAN_EXTENSIONS].find((e) => e.typeId === SHORTAGE_EXTENSION[k]) : null;
         const slots = SHORTAGE_SLOTS[k] || 1;
         const trailer = SHORTAGE_TRAILER[k];
         const hasExt = (b) => !!ext && (b.extensions || []).some((e) => e.type_id === ext.typeId);
         const value = 20 + 8 * n + Math.min(40, (locked[k] || 0) / 2);
-        const why = `${n} meldingen (open of de laatste 7 dagen) misten een ${label} en je hebt er ${owned[k] || 0}: ${locked[k] || 0} voertuigen staan daardoor vast · ${formatCredits(SHORTAGE_PRICE[k])} per stuk`;
+        const why = busyOnly ? `${openCount[k]} open meldingen missen een ${label}; van je ${owned[k]} zijn er ${freeOwned[k] || 0} vrij, de rest is bezet: ${locked[k] || 0} voertuigen staan daardoor vast · ${formatCredits(SHORTAGE_PRICE[k])} per stuk` : `${n} meldingen (open of de laatste 7 dagen) misten een ${label} en je hebt er ${owned[k] || 0}: ${locked[k] || 0} voertuigen staan daardoor vast · ${formatCredits(SHORTAGE_PRICE[k])} per stuk`;
         const steps = [];
         const push = (host, count, levels, levelCost, extCost, note, urlHost = host) =>
           steps.push({
