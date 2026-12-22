@@ -2,7 +2,7 @@
 const { JSDOM } = require('jsdom');
 const path = require('path');
 const code = require('fs').readFileSync(path.join(__dirname, '..', 'meldkamerspel.user.js'), 'utf8');
-const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { demandOverview, frequencyWeights, shortageOverview, shortageLabel, educationByStation, parseCoursePicker, parseSchoolingPeople, courseFormBody, trainingNeeds, shortageSteps, rarityBonuses, parseAcademyPage, academyLine, santaClaimLinks, parseCrewPage, carsWithoutCrew, selectVehicles, vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, planSurplusRedirects, planPostCrew, planPaBalance, vehicleCategories, pickPrisonerLinks, isEscalated, missionValue, planFireRenames, learnSuffixes, missionPriority, sceneCounts, applyUrgency, initActivityBar, trackedInterval, activityNote, activityTasks, isUnstaffedPoliceMission, planAbandon, hopelessMissionIds, specialistHome, specialistReadiness, expansionSteps, hospitalLevelSteps, parseHospitalLoad, parseLevelOptions, stationExtensionNeeded, extensionForVehicle, policeAmbulanceSpecials, academySteps, educationAt, educationState, setPoliceEducation: (v) => { policeEducation = v; }, NON_FIRE_MISSING, parseNextLevelPrice, escalationAckButtons, renderUnitSpecialists, renderCostOverview };\n})();');
+const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { demandOverview, frequencyWeights, shortageOverview, shortageLabel, educationByStation, parseCoursePicker, parseSchoolingPeople, courseFormBody, trainingNeeds, shortageSteps, shortageTrained, rarityBonuses, parseAcademyPage, academyLine, santaClaimLinks, parseCrewPage, carsWithoutCrew, selectVehicles, vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, planSurplusRedirects, planPostCrew, planPaBalance, vehicleCategories, pickPrisonerLinks, isEscalated, missionValue, planFireRenames, learnSuffixes, missionPriority, sceneCounts, applyUrgency, initActivityBar, trackedInterval, activityNote, activityTasks, isUnstaffedPoliceMission, planAbandon, hopelessMissionIds, specialistHome, specialistReadiness, expansionSteps, hospitalLevelSteps, parseHospitalLoad, parseLevelOptions, stationExtensionNeeded, extensionForVehicle, policeAmbulanceSpecials, academySteps, educationAt, educationState, setPoliceEducation: (v) => { policeEducation = v; }, NON_FIRE_MISSING, parseNextLevelPrice, escalationAckButtons, renderUnitSpecialists, renderCostOverview };\n})();');
 if (body === code) throw new Error('footer not found');
 const w = new JSDOM('<div id="mission_list"></div>', { url: 'https://www.meldkamerspel.com/', runScripts: 'outside-only' }).window;
 Object.assign(w, { GM_getValue: (k, d) => d, GM_setValue: () => {}, GM_registerMenuCommand: () => {}, GM_xmlhttpRequest: () => {}, unsafeWindow: w });
@@ -427,6 +427,29 @@ const checks = {
     const a = w.__mks.shortageSteps([mission], vs, withExt, undefined, stats);
     const b = w.__mks.shortageSteps([mission], vs, noExt, undefined, stats);
     return w.__mks.vehicleCategories({ vehicle_type: 36 }).includes('diver_trailer') && a.length === 1 && a[0].url === '/buildings/1/expand' && a[0].cost < 400000 && /al aanwezig/.test(a[0].why) && b.length === 1 && b[0].cost >= 400000 && /uitbreiding/.test(b[0].why);
+  })(),
+  // Shortage steps go to posts that already have trained people: free slot there, else level that post up, and a small post stops at level 5
+  shortageTrainedHost: (() => {
+    const vs = [
+      { id: 1, vehicle_type: 70, building_id: 1 }, { id: 2, vehicle_type: 3, building_id: 1 }, { id: 3, vehicle_type: 3, building_id: 1 },
+      { id: 4, vehicle_type: 3, building_id: 2 }, { id: 5, vehicle_type: 3, building_id: 2 }, { id: 6, vehicle_type: 3, building_id: 3 },
+    ];
+    const bs = [
+      { id: 1, building_type: 0, caption: 'BRW 09-01 Eerste', level: 2 },
+      { id: 2, building_type: 0, caption: 'BRW 09-02 Tweede (klein)', level: 1, small_building: true },
+      { id: 3, building_type: 0, caption: 'BRW 09-03 Derde', level: 5 },
+    ];
+    const mk = (id) => ({ id, state: 'red', missing: { missing: { gwmess: 1 }, unknown: [] } });
+    const personnel = {
+      keyOf: (n) => (n === 'Verkenningseenheid Brandweer' ? 'veb' : null),
+      typeInfo: { 70: { education: 'Verkenningseenheid Brandweer', minCrew: 2 } },
+      stations: bs,
+      people: [{ buildingId: 2, keys: ['veb'] }, { buildingId: 2, keys: ['veb'] }, { buildingId: 2, keys: ['veb'] }, { buildingId: 2, keys: ['veb'] }, { buildingId: 1, keys: ['veb'] }, { buildingId: 1, keys: ['veb'] }],
+    };
+    const trained = w.__mks.shortageTrained(personnel, vs);
+    const steps = w.__mks.shortageSteps([mk('a'), mk('b'), mk('c'), mk('d')], vs, bs, undefined, {}, trained);
+    // Post 1: 2 trained but its own VEB uses both; post 2: 4 trained = 2 new VEB, level 1 -> 2 is 50.000 and fills the post
+    return steps.length >= 1 && steps[0].b.id === 2 && /uitbouwen/.test(steps[0].action) && /al 4 opgeleid/.test(steps[0].why) && steps[0].url === '/buildings/2/expand' && !steps.some((s) => s.b.id === 1 && /opgeleid/.test(s.why));
   })(),
   trainingNeeds: (() => {
     const b = [{ id: 5, building_type: 3, caption: 'AWB 09-124' }, { id: 6, building_type: 3, caption: 'AWB 09-125' }];

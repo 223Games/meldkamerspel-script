@@ -405,7 +405,9 @@
         const [expand, page] = await Promise.all([text(`/buildings/${b.id}/expand`), text(`/buildings/${b.id}`)]);
         hospitalInfo[b.id] = { options: parseLevelOptions(expand), load: parseHospitalLoad(page) };
       }));
-      const planNode = await renderPlan(balance, [...hospitalLevelSteps(buildings, hospitalInfo), ...expansionSteps(expansionStatus(fireStations, buildings), buildings, vehicles, balance, readWaiting()), ...shortageSteps(readMissionList('#mission_list'), vehicles, buildings, undefined, shortageStats())]);
+      // Posts where people are already trained for a missing kind (VEB, HOvD…) get the new vehicle first
+      const trainedFor = shortageTrained(await analysePersonnel().catch(() => null), vehicles);
+      const planNode = await renderPlan(balance, [...hospitalLevelSteps(buildings, hospitalInfo), ...expansionSteps(expansionStatus(fireStations, buildings), buildings, vehicles, balance, readWaiting()), ...shortageSteps(readMissionList('#mission_list'), vehicles, buildings, undefined, shortageStats(), trainedFor)]);
       const costNode = renderCostOverview();
       costNode.prepend(renameAllButton());
       costNode.prepend(assignCrewButton());
