@@ -517,7 +517,10 @@
     if (!resourceOnly && !Object.keys(needed).some((k) => needed[k] > 0)) return 'nothing';
     const allVehicles = await fetchJson('/api/vehicles');
     // Vehicles without any crew are listed as free but cannot drive: take them out of the choice
-    const unstaffed = new Set(allVehicles.filter((v) => !isStaffed(v)).map((v) => String(v.id)));
+    // Also those the game refused for "no suitable personnel" (crew assigned, but nobody with the right education is free:
+    // the trained people sit in another vehicle). The game's own crew count says "staffed", so only its refusal tells
+    noSuitableCrew.forEach((until, id) => until < Date.now() && noSuitableCrew.delete(id));
+    const unstaffed = new Set([...allVehicles.filter((v) => !isStaffed(v)).map((v) => String(v.id)), ...noSuitableCrew.keys()]);
     doc.querySelectorAll('tr.vehicle_select_table_tr').forEach((row) => unstaffed.has(String(row.querySelector('.vehicle_checkbox')?.value)) && row.remove());
     let { selected, short } = selectVehicles(doc, needed);
     // Kinds you own none of (e.g. a Voorlichter you never bought) can never be supplied: do not wait for them
@@ -568,8 +571,13 @@
       if (known.length && !went.length) {
         // What the game answered and where the vehicles are now: the answer to "why does it not leave?"
         const reply = await res.clone().text().catch(() => '');
-        const flash = (new DOMParser().parseFromString(reply, 'text/html').querySelector('.alert:not([hidden]), #flash, .flash')?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 140);
+        const replyDoc = new DOMParser().parseFromString(reply, 'text/html');
+        const replyText = (replyDoc.body?.textContent || '').replace(/\s+/g, ' ');
+        const flash = ([...replyDoc.querySelectorAll('.alert:not([hidden]), #flash, .flash')].map((e) => e.textContent).find((t) => /geen geschikt personeel|fout|niet/i.test(t)) || '').replace(/\s+/g, ' ').trim().slice(0, 140);
         const state = known.slice(0, 3).map((v) => `${v.caption} fms ${v.fms_real}${v.target_id ? ` → ${v.target_id}` : ''}${v.queued_mission_id ? ` wachtrij ${v.queued_mission_id}` : ''}`).join(', ');
+        const refused = [...replyText.matchAll(/×?\s*([A-Z]{2,4} [\d-]+ [A-Z-]+)\s+heeft geen geschikt personeel/g)].map((m) => m[1]);
+        known.filter((v) => refused.includes(v.caption)).forEach((v) => noSuitableCrew.set(String(v.id), Date.now() + NO_SUITABLE_CREW_PAUSE));
+        if (refused.length) logLine(`[Autopiloot] ${refused.join(', ')}: geen vrij personeel met de juiste opleiding (de opgeleiden zitten in een ander voertuig of er zijn er te weinig): ${Math.round(NO_SUITABLE_CREW_PAUSE / 60e3)} min overgeslagen, personeel opleiden of verplaatsen (${formatClock(Date.now())})`);
         logLine(`[Autopiloot] Alarm voor ${missionTitle(doc).slice(0, 30)} genegeerd door het spel: ${state} · antwoord ${res.status} ${new URL(res.url || '/', location.href).pathname}${flash ? ` · "${flash}"` : ''} (${formatClock(Date.now())})`);
         return 'error';
       }
@@ -582,6 +590,8 @@
   }
 
   const SMART_TOP_FIRST = 3; // per round: this many missions may use scarce kinds before the rest is held back
+  const NO_SUITABLE_CREW_PAUSE = 15 * 60e3;
+  const noSuitableCrew = new Map(); // vehicleId -> until when it is skipped after the game refused it for lack of trained personnel
   const smartRetryAt = new Map(); // missionId -> earliest next attempt
   const smartShortReason = new Map(); // missionId -> categories that were not free at the last attempt
   const smartSeenType = new Map(); // missionId -> mission type id last seen (to notice escalations)
