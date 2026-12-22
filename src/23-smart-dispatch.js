@@ -8,7 +8,10 @@
    * A vehicle that never got any crew has `assigned_personnel_count: null` in /api/vehicles (typically a just bought
    * one). The game lists it as free, but refuses to alarm it ("Er is iets fout gegaan"), so it must not count as free.
    */
-  const isStaffed = (vehicle) => vehicle.assigned_personnel_count !== null;
+  // Trailers (WOA, RIA, VIA…) have no crew of their own: they ride behind a tractor the game picks (tractive_random), so they count as staffed
+  const TRAILER_TYPE_IDS = new Set([36, 154, 156]);
+  const isTrailer = (vehicle) => vehicle.tractive_random === true || TRAILER_TYPE_IDS.has(Number(vehicle.vehicle_type));
+  const isStaffed = (vehicle) => vehicle.assigned_personnel_count !== null || isTrailer(vehicle);
 
   // Vehicle label (VEHICLE_LABELS) -> dispatch category, for vehicles whose type has no typeIds in DISPATCH_CATEGORIES
   const CATEGORY_BY_LABEL = {

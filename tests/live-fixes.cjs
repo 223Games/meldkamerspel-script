@@ -50,6 +50,7 @@ const errors = [];
 w.console.error = (...a) => errors.push(a.map(String).join(' '));
 const requested = [];
 const posted = [];
+let apiExtraVehicles = [];
 const waterPage = (id, need, has, missing, rows) => `<a id="mission_help" href="/einsaetze/9"></a><h1 id="missionH1">Brand</h1><div id="missing_text">We missen: ${missing} L. water</div>
   <div data-need_water="${need}"></div><div class="mission_water_bar_at_mission_${id}" data-water-has="${has}"></div><div class="mission_water_bar_driving_${id}" data-water-has="0"></div>
   <table id="mission_vehicle_at_mission"><tbody><tr><td><a href="/vehicles/50" vehicle_type_id="17">BRW 09-4431 TS</a></td></tr></tbody></table><table id="mission_vehicle_driving"><tbody></tbody></table>
@@ -59,9 +60,13 @@ w.fetch = async (url, opts) => {
   if (/^\/missions\/91\/alarm/.test(String(url))) return (posted.push([...opts.body.getAll('vehicle_ids[]')]), { ok: true, json: async () => ({}), text: async () => '' });
   if (String(url) === '/missions/91') return { ok: true, text: async () => waterPage(91, 4000, 2000, 2000, [71, 72, 73]) };
   if (/^\/missions\/92\/alarm/.test(String(url))) return (posted.push(['92']), { ok: true, json: async () => ({}), text: async () => '' });
+  if (/^\/missions\/93\/alarm/.test(String(url))) return (posted.push(['93:' + opts.body.getAll('vehicle_ids[]').join()]), { ok: true, json: async () => ({}), text: async () => '' });
+  if (String(url) === '/missions/93') return { ok: true, text: async () => `<a id="mission_help" href="/einsaetze/9"></a><h1 id="missionH1">Zwemmer vermist</h1><div id="missing_text"><div data-requirement-type="vehicles">Missende voertuigen: 1 WOA</div></div>
+    <table id="mission_vehicle_at_mission"><tbody><tr><td><a href="/vehicles/50" vehicle_type_id="33">BRW 09-0111 WO</a></td></tr></tbody></table><table id="mission_vehicle_driving"><tbody></tbody></table>
+    <form id="mission-form" action="/missions/93/alarm"><table><tbody id="vehicle_show_table_body_all"><tr class="vehicle_select_table_tr" vehicle_type="WOA" data-distance="27"><td><input type="checkbox" class="vehicle_checkbox" name="vehicle_ids[]" vehicle_type_id="36" trailer="1" tractive_random="1" value="81"></td></tr></tbody></table></form>` };
   if (String(url) === '/missions/92') return { ok: true, text: async () => waterPage(92, 70000, 25000, 45000, [71, 72, 73]) };
   if (String(url).startsWith('/api/buildings')) return { ok: true, json: async () => [{ id: 100, building_type: 0, caption: 'BRW 09-01 Test', latitude: 52.1, longitude: 5.4 }] };
-  if (String(url).startsWith('/api/vehicles')) return { ok: true, json: async () => [{ id: 1, building_id: 100, vehicle_type: 17, fms_real: 2 }, { id: 2, building_id: 100, vehicle_type: 17, fms_real: 3 }] };
+  if (String(url).startsWith('/api/vehicles')) return { ok: true, json: async () => [{ id: 1, building_id: 100, vehicle_type: 17, fms_real: 2 }, { id: 2, building_id: 100, vehicle_type: 17, fms_real: 3 }, ...apiExtraVehicles] };
   if (String(url).startsWith('/vehicles/21')) return { ok: true, text: async () => '<html><body>type TS 6/7 Water 2000 l Pomp Capaciteit 1500 l/min</body></html>' };
   if (String(url).startsWith('/missions/77')) return { ok: true, json: async () => ({}), text: async () => queuedMissionHtml };
   return { ok: true, json: async () => ({}), text: async () => missionHtml };
@@ -230,6 +235,10 @@ w.eval('const GM_getValue=window.GM_getValue,GM_setValue=window.GM_setValue,GM_r
   w.localStorage.setItem('mks_ha_mission_types_v1', JSON.stringify({ ts: Date.now(), data: { 9: { r: {}, c: {} } } }));
   const waterOnlySent = await w.__mks.alarmMissionInBackground('91');
   const waterOnlyBig = await w.__mks.alarmMissionInBackground('92');
+  // A free WOA trailer has no crew (assigned_personnel_count null) but still has to be alarmed: the game picks the tractor
+  apiExtraVehicles = [{ id: 81, building_id: 100, vehicle_type: 36, fms_real: 2, assigned_personnel_count: null, tractive_random: true }];
+  const trailerSent = await w.__mks.alarmMissionInBackground('93');
+  apiExtraVehicles = [];
   const checks = {
     robotSelected: robotSelected.join() === '71,72',
     robotMissLogged,
@@ -240,7 +249,8 @@ w.eval('const GM_getValue=window.GM_getValue,GM_setValue=window.GM_setValue,GM_r
     brushRecognised: brushSelected.join() === '52' && !/brush/.test(brushText),
     patientAmbulance: ambSelected.join() === '61',
     plainPatientAmbulance: plainSelected.join() === '63',
-    waterOnlyMission: waterOnlySent === 'sent' && posted.length === 1 && posted[0].join() === '71' && waterOnlyBig === 'incomplete' && !posted.some((p) => p[0] === '92'),
+    crewlessTrailerAlarmed: trailerSent === 'sent' && posted.some((p) => p[0] === '93:81'),
+    waterOnlyMission: waterOnlySent === 'sent' && posted[0].join() === '71' && posted.filter((p) => !String(p[0]).startsWith('93:')).length === 1 && waterOnlyBig === 'incomplete' && !posted.some((p) => p[0] === '92'),
     holdIncomplete: holdTicked === 0 && /Overgeslagen/.test(holdText),
     rietMissingText: (() => { const r = w.__mks.parseMissingVehicles('Missende voertuigen: 1 DB-RI of RIA, 1 DB-VI of VIA'); return r.missing.thatched_firefighting === 1 && r.missing.livestock_hoist === 1 && !r.unknown.length; })(),
     abMissingText: (() => { const r = w.__mks.parseMissingVehicles('Missende voertuigen: 1 Hoofd Officier van Dienst, 1 AB'); return r.missing.mobile_air_vehicles === 1 && !r.unknown.length; })(),
