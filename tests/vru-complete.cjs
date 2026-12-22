@@ -2,7 +2,7 @@
 const { JSDOM } = require('jsdom');
 const path = require('path');
 const code = require('fs').readFileSync(path.join(__dirname, '..', 'meldkamerspel.user.js'), 'utf8');
-const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { demandOverview, frequencyWeights, shortageOverview, shortageLabel, educationByStation, parseCoursePicker, parseSchoolingPeople, courseFormBody, trainingNeeds, shortageSteps, shortageTrained, rarityBonuses, parseAcademyPage, academyLine, santaClaimLinks, parseCrewPage, carsWithoutCrew, selectVehicles, vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, planSurplusRedirects, planPostCrew, planPaBalance, vehicleCategories, pickPrisonerLinks, isEscalated, missionValue, planFireRenames, learnSuffixes, missionPriority, refreshStarted, sceneCounts, applyUrgency, initActivityBar, trackedInterval, activityNote, activityTasks, isUnstaffedPoliceMission, planAbandon, hopelessMissionIds, specialistHome, specialistReadiness, expansionSteps, hospitalLevelSteps, parseHospitalLoad, parseLevelOptions, stationExtensionNeeded, extensionForVehicle, policeAmbulanceSpecials, academySteps, educationAt, educationState, setPoliceEducation: (v) => { policeEducation = v; }, NON_FIRE_MISSING, parseNextLevelPrice, escalationAckButtons, renderUnitSpecialists, renderCostOverview };\n})();');
+const body = code.replace(/\n\s*boot\(\);\s*\n\}\)\(\);\s*$/, '\nwindow.__mks = { demandOverview, frequencyWeights, shortageOverview, shortageLabel, educationByStation, parseCoursePicker, parseSchoolingPeople, courseFormBody, trainingNeeds, shortageSteps, shortageTrained, rarityBonuses, parseAcademyPage, academyLine, santaClaimLinks, parseCrewPage, carsWithoutCrew, selectVehicles, vruExtrasStatus, recordAchievements, vehicleFinderRows, renderVehicleFinder, expansionStatus, renderExpansion, addExpansionPicker, planExpansionOps, expansionBuildingName, expansionUpgradeSteps, busyHintLines, expansionSteps, expansionShopModel, soloNumbers, forceRenameExpansion, staffingLines, staffingStatus, stuckGuide, mergePlans, pickHospitalLink, describePlanStep, planRecalls, planSurplusRedirects, planPostCrew, planPaBalance, vehicleCategories, pickPrisonerLinks, isEscalated, missionValue, planFireRenames, learnSuffixes, missionPriority, refreshStarted, sceneCounts, applyUrgency, initActivityBar, trackedInterval, activityNote, activityTasks, isUnstaffedPoliceMission, planAbandon, hopelessMissionIds, specialistHome, specialistReadiness, expansionSteps, hospitalLevelSteps, parseHospitalLoad, parseLevelOptions, stationExtensionNeeded, extensionForVehicle, policeAmbulanceSpecials, academySteps, educationAt, educationState, setPoliceEducation: (v) => { policeEducation = v; }, parseWaterTable, fleetWaterMax, setWaterTable: (t) => { waterTable = t; }, NON_FIRE_MISSING, parseNextLevelPrice, escalationAckButtons, renderUnitSpecialists, renderCostOverview };\n})();');
 if (body === code) throw new Error('footer not found');
 const w = new JSDOM('<div id="mission_list"></div>', { url: 'https://www.meldkamerspel.com/', runScripts: 'outside-only' }).window;
 Object.assign(w, { GM_getValue: (k, d) => d, GM_setValue: () => {}, GM_registerMenuCommand: () => {}, GM_xmlhttpRequest: () => {}, unsafeWindow: w });
@@ -344,6 +344,17 @@ const checks = {
     w.__mks.refreshStarted([]);
     const free = w.__mks.planRecalls(input);
     return protectedRun.length === 0 && free.length === 1;
+  })(),
+  waterHopeless: (() => {
+    const html = '<div class="vehicle_type well">TS Tankautospuit Watertank: 2.000 L. <a href="/buildings/1/vehicle/1/17/credits">x</a></div><div class="vehicle_type well">SL Slangenwagen Watertank: +15% <a href="/buildings/1/vehicle/1/10/credits">x</a></div>';
+    const table = w.__mks.parseWaterTable(html);
+    const fleet = [{ id: 1, vehicle_type: 17, assigned_personnel_count: 6, fms_real: 2 }, { id: 2, vehicle_type: 17, assigned_personnel_count: 6, fms_real: 4 }, { id: 3, vehicle_type: 10, assigned_personnel_count: 3, fms_real: 2 }, { id: 4, vehicle_type: 17, assigned_personnel_count: 6, fms_real: 6 }];
+    const max = w.__mks.fleetWaterMax(fleet, table); // 2 x 2000 in service, +15% = 4600
+    w.__mks.setWaterTable(table);
+    const types = { 1: { r: { water_needed: 6000 }, c: {} }, 2: { r: { water_needed: 4000 }, c: {} } };
+    const set = w.__mks.hopelessMissionIds([{ id: 'a', typeId: '1', state: 'red' }, { id: 'b', typeId: '2', state: 'red' }], fleet, types);
+    w.__mks.setWaterTable({});
+    return max === 4600 && set.has('a') && !set.has('b');
   })(),
   nearlyDone: nd.length === 0 && w.__mks.missionPriority({ id: '1', typeId: '10' }, { 10: 100 }, { 1: 12 }) > w.__mks.missionPriority({ id: '2', typeId: '11' }, { 11: 900 }, {}),
   fireNamesSlWoa: fnPlan2.length === 3 && fnPlan2.find((r) => r.id === 20).to === 'BRW 09-0862 SW' && fnPlan2.find((r) => r.id === 21).to === 'BRW 09-0469 WT' && fnPlan2.find((r) => r.id === 22).to === 'BRW 09-2970 WOA',

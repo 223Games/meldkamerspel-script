@@ -338,6 +338,55 @@
   // train police staff) the mission waits for it forever, so such a kind counts as "not owned" until a crew is assigned.
   const EDUCATION_GATED_KINDS = new Set(['ovdp']);
 
+  // Water per vehicle type: litres in the tank, or the % a hose/pump vehicle adds to ALL water (game formula:
+  // litres * (1 + sum of %)). Read from the vehicle shop page (type id sits in the buy link), cached for a week.
+  let waterTable = {};
+  function parseWaterTable(html) {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const table = {};
+    doc.querySelectorAll('.vehicle_type').forEach((e) => {
+      const id = [...e.querySelectorAll('a[href*="/vehicle/"]')].map((a) => (a.getAttribute('href') || '').match(/\/vehicle\/\d+\/(\d+)\//)).find(Boolean)?.[1];
+      const w = e.textContent.replace(/\s+/g, ' ').match(/Watertank: (\+?)([\d.]+) ?(L|%)/);
+      if (id && w) table[id] = { l: w[3] === 'L' ? parseInt(w[2].replace(/\./g, ''), 10) : 0, p: w[3] === '%' ? parseInt(w[2], 10) : 0 };
+    });
+    return table;
+  }
+  async function loadWaterTable(buildings) {
+    if (Object.keys(waterTable).length) return waterTable;
+    const key = 'mks_ha_water_table_v1';
+    try {
+      const cached = JSON.parse(localStorage.getItem(key) || 'null');
+      if (cached && Date.now() - cached.ts < 7 * 86400e3 && Object.keys(cached.data).length) return (waterTable = cached.data);
+    } catch (e) {
+      /* broken cache */
+    }
+    const fire = buildings.find((b) => b.building_type === 0);
+    if (!fire) return waterTable;
+    const table = parseWaterTable(await fetch(`/buildings/${fire.id}/vehicles/new`, { credentials: 'same-origin' }).then((r) => r.text()));
+    if (Object.keys(table).length) {
+      waterTable = table;
+      try {
+        localStorage.setItem(key, JSON.stringify({ ts: Date.now(), data: table }));
+      } catch (e) {
+        /* no cache */
+      }
+    }
+    return waterTable;
+  }
+  /** The most water your whole fleet could ever deliver (everything staffed and in service counts, busy or not). Pure. */
+  function fleetWaterMax(vehicles, table = waterTable) {
+    let litres = 0;
+    let pct = 0;
+    vehicles.filter((v) => v.fms_real !== 6 && isStaffed(v)).forEach((v) => {
+      const t = table[String(v.vehicle_type)];
+      if (t) {
+        litres += t.l;
+        pct += t.p;
+      }
+    });
+    return Math.round(litres * (1 + pct / 100));
+  }
+
   function hopelessMissionIds(missions, vehicles, types) {
     const ownedTotal = {};
     const staffedTotal = {};
@@ -352,9 +401,11 @@
         }
       });
     });
+    const waterMax = fleetWaterMax(vehicles);
+    const wantsTooMuchWater = (m) => waterMax > 0 && Number(types?.[m.typeId]?.r?.water_needed) > waterMax;
     return new Set(
       missions
-        .filter((m) =>
+        .filter((m) => wantsTooMuchWater(m) ||
           Object.entries(missionNeeds(m, types)).some(
             ([k, n]) => (ownedTotal[k] > 0 && (m.missing ? (onScene[m.id]?.[k] || 0) + n : n) > ownedTotal[k]) || (EDUCATION_GATED_KINDS.has(k) && ownedTotal[k] > 0 && !staffedTotal[k] && n > 0),
           ),
@@ -629,6 +680,7 @@
       // Cheap exit: nothing is waiting for vehicles, so there is nothing to untangle
       if (!missionRows.some((m) => m.state !== 'green')) return;
       const [vehicles, buildings, types, credits] = await Promise.all([fetchJson('/api/vehicles'), fetchJson('/api/buildings'), loadMissionTypes(), loadMissionCredits()]);
+      await loadWaterTable(buildings).catch(() => ({}));
       refreshRarity(missionRows, vehicles, types);
       refreshStarted(vehicles);
       const recallInput = {
