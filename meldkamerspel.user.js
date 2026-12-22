@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      8.6.12
+// @version      8.6.13
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -10175,7 +10175,8 @@ ${rows
       const waterRows = [...doc.querySelectorAll('#vehicle_show_table_body_all .vehicle_checkbox')].filter((c) => parseInt(c.getAttribute('wasser_amount') || '0', 10) > 0).length;
       const litres = checked.reduce((n, c) => n + (parseInt(c.getAttribute('wasser_amount') || '0', 10) || 0), 0);
       const missingL = parseInt(((doc.querySelector('#missing_text')?.textContent || '').match(/([\d.]+)\s*L\.?\s*water/i)?.[1] || '0').replace(/\./g, ''), 10) || 0;
-      if (!checked.length || litres < missingL || checked.length > Math.max(2, Math.ceil(waterRows / 3))) {
+      // A mission that already has vehicles there may be topped up with part of the water: its crews stand waiting for it
+      if (!checked.length || (litres < missingL && !started) || checked.length > Math.max(2, Math.ceil(waterRows / 3))) {
         checked.forEach((box) => box.click());
         return 'incomplete';
       }
