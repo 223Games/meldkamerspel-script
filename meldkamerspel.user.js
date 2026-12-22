@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      8.6.22
+// @version      8.6.23
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -9862,7 +9862,11 @@ ${rows
    * vehicles that are transporting (5/7). Police with prisoners are refused when executing (see recallVehicle). Pure.
    * `patientMissions`: Set of mission ids that still have patients. `missions`: readMissionList() rows; `vehicles`: /api/vehicles; `enabledBuildings`: Set of ids of switched-on posts.
    */
-  function planRecalls({ missions, vehicles, enabledBuildings, types, credits = {}, patientMissions = new Set() }) {
+  // A mission that has been short of the same thing for this long is not "nearly done" and not protected: it holds its
+  // vehicles for a kind that does not come (all VEB bound elsewhere, no OvD-P at all) while other missions wait for them
+  const STUCK_GRACE = 20 * 60e3;
+  const stuckSinceById = new Map(); // missionId -> when it was first seen short of something that is not free
+  function planRecalls({ missions, vehicles, enabledBuildings, types, credits = {}, patientMissions = new Set(), stuckSince = stuckSinceById, now = Date.now() }) {
     const usable = (v) => !enabledBuildings || enabledBuildings.has(v.building_id);
     // Categories you own nothing of cannot be fixed by moving vehicles: ignore them (a missing Voorlichter you never bought)
     const owned = new Set(vehicles.flatMap((v) => vehicleCategories(v)));
@@ -9891,6 +9895,9 @@ ${rows
     };
     const shorts = Object.fromEntries(missions.map((m) => [m.id, shortOf(m, free)]));
     const missionById = new Map(missions.map((m) => [m.id, m]));
+    missions.forEach((m) => (Object.keys(shorts[m.id] || {}).length ? !stuckSince.has(m.id) && stuckSince.set(m.id, now) : stuckSince.delete(m.id)));
+    [...stuckSince.keys()].forEach((id) => !missionById.has(id) && stuckSince.delete(id));
+    const longStuck = (m) => now - (stuckSince.get(m.id) || now) >= STUCK_GRACE;
     const scene = sceneCounts(vehicles);
     // A mission with many vehicles on scene that only misses a little is nearly done: never take anything from it
     // A mission can be impossible: it needs more of a kind than you own in total (3 VEB wanted, 2 owned). It holds its
@@ -9898,7 +9905,7 @@ ${rows
     const hopelessSet = hopelessMissionIds(missions, vehicles, types);
     const hopeless = (m) => hopelessSet.has(m.id);
     const nearlyDone = (m) => {
-      if (hopeless(m)) return false;
+      if (hopeless(m) || longStuck(m)) return false;
       const gap = Object.values(shorts[m.id] || {}).reduce((a, b) => a + b, 0);
       return gap > 0 && (scene[m.id] || 0) >= 3 * gap;
     };
@@ -9926,7 +9933,7 @@ ${rows
               if (!from || nearlyDone(from) || !stuck(from)) return false;
               const higher = missionPriority(target, credits, scene) > missionPriority(from, credits, scene);
               if (hopeless(from)) return true;
-              if (startedById.has(from.id)) {
+              if (startedById.has(from.id) && !(longStuck(from) && Object.keys(shorts[from.id]).some((k) => k !== cat))) {
                 if (!higher) blocked.set(`${target.id}|${from.id}`, `${target.caption.slice(0, 24)} kreeg niets van ${from.caption.slice(0, 24)}: die is al gestart en heeft een hogere prioriteit`);
                 return higher;
               }
@@ -10270,7 +10277,22 @@ ${rows
     }
     const body = new FormData(form);
     body.set('commit', 'Alarmeren');
+    const chosen = [...doc.querySelectorAll('#mission-form .vehicle_checkbox:checked')].map((c) => String(c.value));
     const res = await fetch(form.getAttribute('action'), { method: 'POST', body, credentials: 'include' });
+    // A 200 answer does not mean the game sent anything: check that at least one chosen vehicle really got this mission
+    if (res.ok && chosen.length) {
+      await new Promise((r) => setTimeout(r, 1500));
+      const after = await fetchJson('/api/vehicles').catch(() => null);
+      if (after) {
+        const went = after.filter((v) => chosen.includes(String(v.id)) && (String(v.target_id) === String(missionId) || String(v.queued_mission_id) === String(missionId)));
+        const known = after.filter((v) => chosen.includes(String(v.id)));
+        if (known.length && !went.length) {
+          const names = known.slice(0, 4).map((v) => v.caption).join(', ');
+          logLine(`[Autopiloot] Alarm voor ${missionTitle(doc).slice(0, 30)} genegeerd door het spel: ${names || chosen.length + ' voertuigen'} vertrok niet (${formatClock(Date.now())})`);
+          return 'error';
+        }
+      }
+    }
     if (res.ok) {
       // Keep learning from what the autopilot sent, as the mission window does for manual alarms
       rememberMissionSnapshot(missionId, { typeId, name: missionTitle(doc).slice(0, 80), used: selected, required: {} });

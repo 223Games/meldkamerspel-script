@@ -69,7 +69,7 @@ w.fetch = async (url, opts) => {
   if (String(url) === '/missions/94') return { ok: true, text: async () => waterPage(94, 6000, 2000, 4000, [71]) };
   if (String(url) === '/missions/92') return { ok: true, text: async () => waterPage(92, 70000, 25000, 45000, [71, 72, 73]) };
   if (String(url).startsWith('/api/buildings')) return { ok: true, json: async () => [{ id: 100, building_type: 0, caption: 'BRW 09-01 Test', latitude: 52.1, longitude: 5.4 }] };
-  if (String(url).startsWith('/api/vehicles')) return { ok: true, json: async () => [{ id: 1, building_id: 100, vehicle_type: 17, fms_real: 2 }, { id: 2, building_id: 100, vehicle_type: 17, fms_real: 3 }, ...apiExtraVehicles] };
+  if (String(url).startsWith('/api/vehicles')) return { ok: true, json: async () => [{ id: 1, building_id: 100, vehicle_type: 17, fms_real: 2 }, { id: 2, building_id: 100, vehicle_type: 17, fms_real: 3 }, ...apiExtraVehicles].map((v) => (posted.some((p) => /^93:/.test(String(p[0] ?? p)) && String(p[0] ?? p).slice(3).split(',').includes(String(v.id))) ? { ...v, target_id: 93, fms_real: 3 } : v)) };
   if (String(url).startsWith('/vehicles/21')) return { ok: true, text: async () => '<html><body>type TS 6/7 Water 2000 l Pomp Capaciteit 1500 l/min</body></html>' };
   if (String(url).startsWith('/missions/77')) return { ok: true, json: async () => ({}), text: async () => queuedMissionHtml };
   return { ok: true, json: async () => ({}), text: async () => missionHtml };
