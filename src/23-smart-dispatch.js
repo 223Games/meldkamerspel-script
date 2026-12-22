@@ -467,6 +467,8 @@
   let smartBusy = false;
   const smartAbandonSeen = new Map();
   let smartWhyText = '';
+  let smartWhyLogged = '';
+  let smartCrewlessLogged = '';
 
   const smartRecent = (key) => Date.now() - (smartTouched.get(key) || 0) < SMART_COOLDOWN_MS;
 
@@ -655,14 +657,18 @@
       .map(([k, n]) => `${DISPATCH_CATEGORIES[k]?.label || k}×${n}`);
     activityNote('Autopiloot', `${missions.filter((m) => m.state !== 'green').length} open · ${tried} geprobeerd · ${sent} gealarmeerd${lastSent ? ` (${lastSent})` : ''}${skippedPolice ? ` · ${skippedPolice} politie/ambu overgeslagen (te weinig vrij)` : ''}${top.length ? ` · tekort: ${top.join(', ')}` : ''} (${formatClock(Date.now())})`);
     const crewless = vehicles.filter((v) => FREE_FMS.has(v.fms_real) && !isStaffed(v));
-    if (crewless.length) activityNote('Zonder bemanning', `${crewless.length} vrije voertuigen hebben geen personeel en kunnen niet rijden: ${crewless.slice(0, 6).map((v) => v.caption).join(', ')}${crewless.length > 6 ? '…' : ''} (${formatClock(Date.now())})`);
+    const crewlessText = crewless.length ? `${crewless.length} vrije voertuigen hebben geen personeel en kunnen niet rijden: ${crewless.slice(0, 6).map((v) => v.caption).join(', ')}${crewless.length > 6 ? '…' : ''}` : '';
+    if (crewlessText && crewlessText !== smartCrewlessLogged) logLine(`[Autopiloot] ${crewlessText} (${formatClock(Date.now())})`);
+    smartCrewlessLogged = crewlessText;
     // Per-mission reasons, most valuable first, so "why does X not go?" is answered in the status bar
     smartWhyText = why
       .sort((a, b) => missionPriority(b.m, credits, scene) - missionPriority(a.m, credits, scene))
-      .slice(0, 5)
+      .slice(0, 8)
       .map(({ m, reason }) => `${m.caption.slice(0, 28)}: ${reason}`)
       .join(' | ');
-    if (smartWhyText) activityNote('Autopiloot – waarom niet', `${smartWhyText} (${formatClock(Date.now())})`);
+    // Straight into the logbook (there is no activity task of this name, so activityNote would drop it); only when it changed
+    if (smartWhyText && smartWhyText !== smartWhyLogged) logLine(`[Autopiloot] Overgeslagen: ${smartWhyText} (${why.length} meldingen, ${formatClock(Date.now())})`);
+    smartWhyLogged = smartWhyText;
     return sent;
   }
 
