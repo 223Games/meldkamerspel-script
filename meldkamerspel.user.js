@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      8.6.21
+// @version      8.6.22
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -3170,6 +3170,7 @@
       }));
       // Posts where people are already trained for a missing kind (VEB, HOvD…) get the new vehicle first
       const trainedFor = shortageTrained(await analysePersonnel().catch(() => null), vehicles);
+      setOvdpWaiting(readMissionList('#mission_list'));
       const planNode = await renderPlan(balance, [...hospitalLevelSteps(buildings, hospitalInfo), ...expansionSteps(expansionStatus(fireStations, buildings), buildings, vehicles, balance, readWaiting()), ...shortageSteps(readMissionList('#mission_list'), vehicles, buildings, undefined, shortageStats(), trainedFor)]);
       const costNode = renderCostOverview();
       costNode.prepend(renameAllButton());
@@ -8095,7 +8096,15 @@ ${rows
     {
       key: 'me', typeId: 11, label: 'Politie Hoofdbureau (ME)', price: 400000, target: 1,
       gain: '≈ +385.000 (+40 meldingtypes; een eis in ruim 1.600 brandmeldingstypes)',
-      spots: [{ name: 'Utrecht Centrum', calls: 'MD 43.xx (basisteam) · ME-eenheden', addr: 'Kroonstraat 25 (eenheidsbureau Midden-Nederland)', near: '46' }],
+      // Extra head offices only on demand (open missions waiting for an OvD-P, see openOvdpWaiting): the big district bureaus
+      // of politie.nl's location list (1 Oct 2019: Districtsbureau Amersfoort C1, Maarssen E1) and the largest base-team bureaus
+      spots: [
+        { name: 'Utrecht Centrum', calls: 'MD 43.xx (basisteam) · ME-eenheden', addr: 'Kroonstraat 25 (eenheidsbureau Midden-Nederland)', near: '46' },
+        { name: 'Amersfoort', calls: 'districtsbureau C1 · MD 31.xx', addr: 'Van Asch van Wijckstraat 45, Amersfoort', near: '01' },
+        { name: 'Maarssen', calls: 'districtsbureau E1 · MD 51.xx', addr: 'Bisonspoor 333, Maarssen', near: '39' },
+        { name: 'Zeist', calls: 'basisteambureau C3 · MD 33.xx', addr: 'Utrechtseweg 141, Zeist', near: '66' },
+        { name: 'Nieuwegein', calls: 'basisteambureau E3 · MD 53.xx', addr: 'Schakelstede 75, Nieuwegein', near: '27' },
+      ],
     },
   ];
 
@@ -8120,8 +8129,17 @@ ${rows
    * Per plan item: how many you own, how many are missing and the next real places to build. A building you own counts for the
    * nearest place (≤ 3 km from its `near` post) once, so two places in one town are not both "covered" by one building. Pure.
    */
+  // Open missions that still wait for an OvD-P (set from the mission list before the plan is built). Every head office holds
+  // only 2 (base place + "2e OvD-P" extension) and cannot be levelled up, so more OvD-P means more head offices.
+  let openOvdpWaiting = 0;
+  const setOvdpWaiting = (missions) => {
+    openOvdpWaiting = missions.filter((m) => m.state !== 'green' && (m.missing?.missing?.ovdp || 0) > 0).length;
+    return openOvdpWaiting;
+  };
+  const OVDP_WAITING_PER_BUREAU = 3; // 3+ waiting: a 2nd head office, 6+: a 3rd
   function expansionStatus(stations, buildings) {
-    return EXPANSION_PLAN.map((item) => {
+    return EXPANSION_PLAN.map((base) => {
+      const item = base.key === 'me' ? { ...base, target: 1 + Math.min(base.spots.length - 1, Math.floor(openOvdpWaiting / OVDP_WAITING_PER_BUREAU)) } : base;
       const own = buildings.filter((b) => b.building_type === item.typeId);
       const free = [...own];
       const open = item.spots.filter((spot) => {
@@ -8309,7 +8327,7 @@ ${rows
       .forEach((s) =>
         s.spots.slice(0, s.missing + s.stretch).forEach((sp, idx) => {
           const extra = idx >= s.missing;
-          steps.push({ tier: s.key === 'me' ? 4 : 3, kind: 'build', value: valueOf(s.key, 'build') * (extra ? 0.5 : 1), key: s.key, cost: s.price + EXPANSION_CAR_PRICE, icon: s.key === 'ambulance' ? '🚑' : '🚔', title: expansionBuildingName(s.key, sp), action: `bouwen (${formatCredits(s.price)}) + eerste auto`, why: `${extra ? '➕ extra bureau/post boven je doel: meer dekking, nog niet nodig · ' : ''}${sp.addr.replace(/\s*\(.*\)/, '')} · ${sp.calls || ''}`, typeId: s.typeId, spot: sp });
+          steps.push({ tier: s.key === 'me' ? 4 : 3, kind: 'build', value: valueOf(s.key, 'build') * (extra ? 0.5 : 1), key: s.key, cost: s.price + EXPANSION_CAR_PRICE, icon: s.key === 'ambulance' ? '🚑' : '🚔', title: expansionBuildingName(s.key, sp), action: `bouwen (${formatCredits(s.price)}) + eerste auto`, why: `${s.key === 'me' && openOvdpWaiting > 0 ? `extra hoofdbureau voor OvD-P: ${openOvdpWaiting} open meldingen wachten erop, elk hoofdbureau heeft 2 plekken (+40.000 voor de 2e), OvD-P 10.000 per stuk · ` : ''}${extra ? '➕ extra bureau/post boven je doel: meer dekking, nog niet nodig · ' : ''}${sp.addr.replace(/\s*\(.*\)/, '')} · ${sp.calls || ''}`, typeId: s.typeId, spot: sp });
         }),
       );
     // Every patient needs a hospital bed: too few hospitals means ambulances queue at the one you have or drive 35-50 km

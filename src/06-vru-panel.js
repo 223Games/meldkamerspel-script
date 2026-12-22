@@ -407,6 +407,7 @@
       }));
       // Posts where people are already trained for a missing kind (VEB, HOvD…) get the new vehicle first
       const trainedFor = shortageTrained(await analysePersonnel().catch(() => null), vehicles);
+      setOvdpWaiting(readMissionList('#mission_list'));
       const planNode = await renderPlan(balance, [...hospitalLevelSteps(buildings, hospitalInfo), ...expansionSteps(expansionStatus(fireStations, buildings), buildings, vehicles, balance, readWaiting()), ...shortageSteps(readMissionList('#mission_list'), vehicles, buildings, undefined, shortageStats(), trainedFor)]);
       const costNode = renderCostOverview();
       costNode.prepend(renameAllButton());
