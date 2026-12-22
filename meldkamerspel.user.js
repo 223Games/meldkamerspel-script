@@ -3170,6 +3170,7 @@
       }));
       // Posts where people are already trained for a missing kind (VEB, HOvD…) get the new vehicle first
       const trainedFor = shortageTrained(await analysePersonnel().catch(() => null), vehicles);
+      setUnitShortage(readMissionList('#mission_list'));
       const planNode = await renderPlan(balance, [...hospitalLevelSteps(buildings, hospitalInfo), ...expansionSteps(expansionStatus(fireStations, buildings), buildings, vehicles, balance, readWaiting()), ...shortageSteps(readMissionList('#mission_list'), vehicles, buildings, undefined, shortageStats(), trainedFor)]);
       const costNode = renderCostOverview();
       costNode.prepend(renameAllButton());
@@ -7507,6 +7508,18 @@ ${rows
         academyNote: academyLine(r.item.cat, academyStates?.[r.item.cat]), noAcademy: !r.academy, score: 3000 + r.item.demand,
       };
     });
+    // Open missions wait for an OvD-P: train one spare person in advance, so the 3rd vehicle can drive the day it is bought
+    const hq = buildings.find((b) => b.building_type === BUILDING.POLICE_HQ);
+    if (hq && unitShortage.ovdp >= OVDP_EXTRA_MIN_WAITING && !police.some((r) => r.station?.id === hq.id && /Officier van Dienst - Politie/i.test(r.education))) {
+      const info = educationAt(hq, 'Officier van Dienst - Politie', policeEducation?.[hq.id]);
+      if (info && info.free === 0 && info.training === 0) {
+        const lesson = (academyStates?.police?.running || []).find((l) => String(l.name).toLowerCase() === 'officier van dienst - politie');
+        police.push({
+          cat: 'police', education: 'Officier van Dienst - Politie', vehicle: 'OvD-P (extra)', owned: true, missions: 0, unlocked: 1966, people: 1, station: hq,
+          running: lesson ? { endsAt: lesson.endsAt } : null, days: null, academyNote: academyLine('police', academyStates?.police), noAcademy: false, score: 3000 + 1966,
+        });
+      }
+    }
     const queue = [...buildTrainingQueue(collectSpecialists(data, buildings, vehicles), academyState, untrainedExtensionNeeds(data, notOwnedStats())), ...police].sort(
       (a, b) => !!a.running - !!b.running || b.score - a.score
     );
@@ -8511,6 +8524,22 @@ ${rows
     return policeEducation;
   }
 
+  // OvD-P beyond the 2 the head office gives (base place + "2e OvD-P" extension): only worth it while open missions wait for one.
+  // The extra ones need a general parking place, so a head-office level each (level + 1 places, the extension has its own).
+  let unitShortage = { ovdp: 0 };
+  function setUnitShortage(missions) {
+    unitShortage = { ovdp: missions.filter((m) => m.state !== 'green' && (m.missing?.missing?.ovdp || 0) > 0).length };
+    return unitShortage;
+  }
+  const OVDP_EXTRA_MIN_WAITING = 3; // open missions that must wait for an OvD-P before a 3rd one is advised; +2 for a 4th
+  function extraOvdpItems() {
+    const base = { crew: 1, cat: 'police', hq: true, ownSlot: true, levelSlots: true, trainFirst: true, re: /\bOVD-?P\b/i, price: 10000, education: 'Officier van Dienst - Politie', demand: 1966 };
+    return [
+      unitShortage.ovdp >= OVDP_EXTRA_MIN_WAITING ? { ...base, id: 'ovdp3', label: 'OvD-P (3e)', minOwned: 3, afterOwned: 2 } : null,
+      unitShortage.ovdp >= OVDP_EXTRA_MIN_WAITING + 2 ? { ...base, id: 'ovdp4', label: 'OvD-P (4e)', minOwned: 4, afterOwned: 3 } : null,
+    ].filter(Boolean);
+  }
+
   /** Trained staff of one building for an education: {trained, free (not bound to a vehicle), training}; null when unknown. Pure. */
   function educationAt(building, education, people = policeEducation?.[building.id]) {
     if (!people) return null;
@@ -8561,7 +8590,7 @@ ${rows
       });
     };
     const slotsFree = (b) => Math.max(0, (b.level || 0) + 1 + (extra[b.id] || 0) - vehicles.filter((v) => v.building_id === b.id).length - (used[b.id] || 0));
-    POLICE_AMBULANCE_SPECIALS.forEach((item) => {
+    [...POLICE_AMBULANCE_SPECIALS, ...extraOvdpItems()].forEach((item) => {
       const posts = item.hq ? groups.hq : groups[item.cat];
       const row = { item, cat: item.cat, status: 'todo', reason: '', ext: item.ext ? 'missing' : null, waitDays: 0, academy: academyOf(item) };
       rows.push(row);
@@ -8571,6 +8600,10 @@ ${rows
         return;
       }
       const ownedCount = vehicles.filter((v) => item.re.test(v.caption || '') && posts.some((b) => b.id === v.building_id)).length;
+      if (item.afterOwned && ownedCount < item.afterOwned) {
+        rows.pop(); // the earlier OvD-P comes first
+        return;
+      }
       if (ownedCount >= (item.minOwned || 1)) { // already owned
         row.status = 'owned';
         row.ext = item.ext ? 'ready' : null;
@@ -8601,7 +8634,9 @@ ${rows
         (!item.ownSlot && slotsFree(b) === 0 ? levelStepPrice((b.level || 0) + (extra[b.id] || 0)) : 0);
       const best = [...candidates].sort((a, b) => hostCost(a) - hostCost(b) || (b.level || 0) - (a.level || 0))[0];
       const extNeeded = item.ext && !hasExt(best, item.ext.typeId) ? item.ext : null;
-      const needsLevel = !item.ownSlot && slotsFree(best) === 0;
+      // Extra OvD-P: general places = level + 1 (the "2e OvD-P" extension brings its own), so count what this one needs
+      const generalNeeded = item.levelSlots ? item.minOwned - (hasExt(best, 0) ? 1 : 0) : 0;
+      const needsLevel = item.levelSlots ? generalNeeded > (best.level || 0) + 1 + (extra[best.id] || 0) : !item.ownSlot && slotsFree(best) === 0;
       const levelCost = needsLevel ? levelStepPrice((best.level || 0) + (extra[best.id] || 0)) : 0;
       if (needsLevel) extra[best.id] = (extra[best.id] || 0) + 1;
       if (!item.ownSlot) used[best.id] = (used[best.id] || 0) + 1;
@@ -8622,7 +8657,7 @@ ${rows
       row.edu = eduState;
       row.eduInfo = eduInfo;
       // Only the vehicles where the education is the one thing still missing get a first step; the others just say it in their row
-      if (eduState === 'none' && !extNeeded && !needsLevel && !crewShort) educationStep(best, item);
+      if (eduState === 'none' && !crewShort && (item.trainFirst || (!extNeeded && !needsLevel))) educationStep(best, item); // OvD-P: train while the level is bought
       // Education cannot be checked, and a pending extension blocks the purchase for days: both rank the step lower
       const value = (4 + 6 * Math.log10(item.demand)) * (!item.education ? 0.9 : eduState === 'ok' ? 1 : eduState === 'training' ? 0.6 : eduState === 'none' ? 0.3 : !academyOf(item) ? 0.7 : 0.4) * (crewShort ? 0.5 : 1) * (pending ? 0.3 : 1);
       const parts = [
@@ -10417,6 +10452,7 @@ ${rows
       await loadWaterTable(buildings).catch(() => ({}));
       refreshRarity(missionRows, vehicles, types);
       refreshStarted(vehicles);
+      setUnitShortage(missionRows);
       const recallInput = {
         missions: missionRows,
         vehicles,
