@@ -128,7 +128,9 @@
   /**
    * Suggestions "recall these driving vehicles from mission A so mission B can be completed".
    * Vehicles DRIVING (status 3) or standing ON SCENE (status 4) qualify, and only from a mission that is stuck on
-   * something else that nobody can supply right now, so recalling costs that mission nothing. Never suggested:
+   * something else that nobody can supply right now, so recalling costs that mission nothing. A mission that already has
+   * vehicles of its own on the way or on scene (started) is only robbed by a mission with a higher priority; impossible
+   * missions are always fair game. Never suggested:
    * ambulances on scene (patient must go to a hospital first), anything on a mission with patients waiting, and
    * vehicles that are transporting (5/7). Police with prisoners are refused when executing (see recallVehicle). Pure.
    * `patientMissions`: Set of mission ids that still have patients. `missions`: readMissionList() rows; `vehicles`: /api/vehicles; `enabledBuildings`: Set of ids of switched-on posts.
@@ -192,7 +194,7 @@
             .map((v) => ({ v, from: missionById.get(String(v.target_id)), cat }))
             // The source mission must itself be stuck, so it cannot finish anyway: impossible, or stuck on a different
             // kind, or on the SAME scarce kind but paying less (strictly less, so a vehicle never goes back and forth).
-            .filter(({ from }) => from && !nearlyDone(from) && stuck(from) && (hopeless(from) || Object.keys(shorts[from.id]).some((k) => k !== cat) || missionPriority(target, credits, scene) > missionPriority(from, credits, scene)))
+            .filter(({ from }) => from && !nearlyDone(from) && stuck(from) && (hopeless(from) || (startedById.has(from.id) ? missionPriority(target, credits, scene) > missionPriority(from, credits, scene) : Object.keys(shorts[from.id]).some((k) => k !== cat) || missionPriority(target, credits, scene) > missionPriority(from, credits, scene))))
             // impossible missions first, then driving vehicles (no work lost), then the least valuable source mission
             .sort((a, b) => Number(hopeless(b.from)) - Number(hopeless(a.from)) || (a.v.fms_real === FMS.DRIVING ? 0 : 1) - (b.v.fms_real === FMS.DRIVING ? 0 : 1) || missionValue(a.from, credits) - missionValue(b.from, credits));
           if (candidates.length < gaps[cat]) return false;

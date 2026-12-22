@@ -330,6 +330,21 @@ const checks = {
     w.__mks.refreshStarted([]);
     return started > fresh;
   })(),
+  startedDonorProtected: (() => {
+    const input = {
+      missions: [
+        { id: '1', caption: 'Groot', typeId: '10', state: 'yellow', missing: { missing: { platform_trucks: 1 }, unknown: [] } },
+        { id: '2', caption: 'Klein', typeId: '11', state: 'red', missing: { missing: { mobile_command_vehicles: 1 }, unknown: [] } },
+      ],
+      vehicles: [{ id: 501, caption: 'HOvD 1', vehicle_type: 19, fms_real: 3, target_id: 1, building_id: 1 }, { id: 502, caption: 'AL 1', vehicle_type: 2, fms_real: 6, building_id: 1 }],
+      enabledBuildings: new Set([1]), types: {}, credits: { 10: 100, 11: 500 },
+    };
+    w.__mks.refreshStarted(input.vehicles);
+    const protectedRun = w.__mks.planRecalls(input);
+    w.__mks.refreshStarted([]);
+    const free = w.__mks.planRecalls(input);
+    return protectedRun.length === 0 && free.length === 1;
+  })(),
   nearlyDone: nd.length === 0 && w.__mks.missionPriority({ id: '1', typeId: '10' }, { 10: 100 }, { 1: 12 }) > w.__mks.missionPriority({ id: '2', typeId: '11' }, { 11: 900 }, {}),
   fireNamesSlWoa: fnPlan2.length === 3 && fnPlan2.find((r) => r.id === 20).to === 'BRW 09-0862 SW' && fnPlan2.find((r) => r.id === 21).to === 'BRW 09-0469 WT' && fnPlan2.find((r) => r.id === 22).to === 'BRW 09-2970 WOA',
   fireNames: fnPlan.length === 3 && fnPlan.find((r) => r.id === 10).to === "BRW 09-0895 VL" && fnPlan.find((r) => r.id === 12).to === 'BRW 09-0897 CO' && fnPlan.find((r) => r.id === 13).to === 'BRW 09-2969 DB-VI',
