@@ -343,7 +343,7 @@ const checks = {
     const protectedRun = w.__mks.planRecalls(input);
     w.__mks.refreshStarted([]);
     const free = w.__mks.planRecalls(input);
-    return protectedRun.length === 0 && free.length === 1;
+    return protectedRun.length === 0 && /Klein kreeg niets van Groot/.test(protectedRun.blocked.join()) && free.length === 1;
   })(),
   waterHopeless: (() => {
     const html = '<div class="vehicle_type well">TS Tankautospuit Watertank: 2.000 L. <a href="/buildings/1/vehicle/1/17/credits">x</a></div><div class="vehicle_type well">SL Slangenwagen Watertank: +15% <a href="/buildings/1/vehicle/1/10/credits">x</a></div>';

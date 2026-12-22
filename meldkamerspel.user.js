@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      8.6.17
+// @version      8.6.18
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -9886,6 +9886,7 @@ ${rows
     };
     const stuck = (m) => Object.keys(shorts[m.id]).length > 0;
     const used = new Set();
+    const blocked = new Map(); // target|donor -> why a started donor was left alone (for the logbook)
     const suggestions = [];
     [...missions]
       .filter((m) => stuck(m) && !hopeless(m))
@@ -9903,7 +9904,16 @@ ${rows
             .map((v) => ({ v, from: missionById.get(String(v.target_id)), cat }))
             // The source mission must itself be stuck, so it cannot finish anyway: impossible, or stuck on a different
             // kind, or on the SAME scarce kind but paying less (strictly less, so a vehicle never goes back and forth).
-            .filter(({ from }) => from && !nearlyDone(from) && stuck(from) && (hopeless(from) || (startedById.has(from.id) ? missionPriority(target, credits, scene) > missionPriority(from, credits, scene) : Object.keys(shorts[from.id]).some((k) => k !== cat) || missionPriority(target, credits, scene) > missionPriority(from, credits, scene))))
+            .filter(({ from }) => {
+              if (!from || nearlyDone(from) || !stuck(from)) return false;
+              const higher = missionPriority(target, credits, scene) > missionPriority(from, credits, scene);
+              if (hopeless(from)) return true;
+              if (startedById.has(from.id)) {
+                if (!higher) blocked.set(`${target.id}|${from.id}`, `${target.caption.slice(0, 24)} kreeg niets van ${from.caption.slice(0, 24)}: die is al gestart en heeft een hogere prioriteit`);
+                return higher;
+              }
+              return Object.keys(shorts[from.id]).some((k) => k !== cat) || higher;
+            })
             // impossible missions first, then driving vehicles (no work lost), then the least valuable source mission
             .sort((a, b) => Number(hopeless(b.from)) - Number(hopeless(a.from)) || (a.v.fms_real === FMS.DRIVING ? 0 : 1) - (b.v.fms_real === FMS.DRIVING ? 0 : 1) || missionValue(a.from, credits) - missionValue(b.from, credits));
           if (candidates.length < gaps[cat]) return false;
@@ -9921,6 +9931,7 @@ ${rows
           category: picks[0].cat,
         });
       });
+    suggestions.blocked = [...blocked.values()];
     return suggestions;
   }
 
@@ -10178,6 +10189,7 @@ ${rows
   let smartWhyText = '';
   let smartWhyLogged = '';
   let smartCrewlessLogged = '';
+  let smartBlockedLogged = '';
 
   const smartRecent = (key) => Date.now() - (smartTouched.get(key) || 0) < SMART_COOLDOWN_MS;
 
@@ -10413,7 +10425,11 @@ ${rows
       // Layer 2 (surplus vehicles from missions that stay complete) goes after the stuck-mission recalls
       const surplusPlans = setting('autoSmartDispatch') ? planSurplusRedirects(recallInput) : [];
       if (surplusPlans.stats?.layer2) log(`Doorsturen: ${surplusPlans.stats.layer2} meldingen wachten, ${surplusPlans.stats.donors} overtollige voertuigen beschikbaar, ${surplusPlans.length} plannen`);
-      const plans = (!setting('autoSmartDispatch') ? [] : [...planRecalls(recallInput), ...surplusPlans])
+      const recallPlans = setting('autoSmartDispatch') ? planRecalls(recallInput) : [];
+      const blockedText = (recallPlans.blocked || []).slice(0, 4).join(' | ');
+      if (blockedText && blockedText !== smartBlockedLogged) logLine(`[Autopiloot] Niet leeggehaald: ${blockedText} (${formatClock(Date.now())})`);
+      smartBlockedLogged = blockedText;
+      const plans = (!setting('autoSmartDispatch') ? [] : [...recallPlans, ...surplusPlans])
         .filter((p) => !smartRecent(`t${p.target.id}`) && p.vehicles.every((v) => !smartRecent(v.id)))
         .slice(0, 3);
       for (const plan of plans) {
