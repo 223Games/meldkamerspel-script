@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      8.6.8
+// @version      8.6.10
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -9736,9 +9736,23 @@ ${rows
    * Order for scarce vehicles: what a mission pays, plus a bonus for every vehicle already standing there. A mission
    * with a big crew on scene that only misses one thing goes first: finishing it frees all of them. Pure.
    */
+  // Missions that already have vehicles driving or standing there (missionId -> count), refreshed every autopilot round.
+  // They hold those vehicles until they are complete, so finishing them first frees the vehicles sooner.
+  const startedById = new Map();
+  const escalatedUntil = new Map(); // missionId -> until when an escalation keeps its priority bonus
+  const smartSeenMissing = new Map(); // missionId -> total number of vehicles the game listed as missing last round
+  const STARTED_BONUS = 2500;
+  function refreshStarted(vehicles) {
+    startedById.clear();
+    vehicles
+      .filter((v) => (v.fms_real === FMS.DRIVING || v.fms_real === FMS.AT_MISSION) && v.target_id)
+      .forEach((v) => startedById.set(String(v.target_id), (startedById.get(String(v.target_id)) || 0) + 1));
+  }
+
   function missionPriority(mission, credits, scene) {
     // A red bar that is running (the mission is failing) pushes it up: the further along, the harder
-    return missionValue(mission, credits) + 300 * Math.min(12, scene[mission.id] || 0) + 25 * (mission.urgent || 0) + (rarityById.get(mission.id) || 0);
+    const started = startedById.get(mission.id) || 0;
+    return missionValue(mission, credits) + 300 * Math.min(12, scene[mission.id] || 0) + 25 * (mission.urgent || 0) + (rarityById.get(mission.id) || 0) + (started ? STARTED_BONUS + 100 * Math.min(12, started) : 0) + ((escalatedUntil.get(mission.id) || 0) > Date.now() ? 1500 : 0);
   }
 
   // Unique vehicles (HOvD, specials: you own 1-3 of a kind): a mission that needs one goes first, so the one you have
@@ -10090,7 +10104,7 @@ ${rows
    * start, and nobody else needs it. With the setting "alleen alarmeren als alles vrij is" it never sends partially.
    * Returns 'sent', 'partial', 'incomplete' (nothing sent: something needed is not free), 'nothing' or 'error'.
    */
-  async function alarmMissionInBackground(missionId, contended = new Set()) {
+  async function alarmMissionInBackground(missionId, contended = new Set(), started = false) {
     const doc = await fetchDoc(`/missions/${missionId}`);
     const form = doc.getElementById('mission-form');
     if (!form) return 'nothing';
@@ -10116,7 +10130,7 @@ ${rows
     let partial = Object.keys(short).length > 0;
     smartShortReason.set(missionId, Object.keys(short));
     if (partial) {
-      if (setting('completeOnly')) return 'incomplete';
+      if (setting('completeOnly') && !started) return 'incomplete'; // a mission that already has vehicles may be topped up: the rest follows when others come free
       // Not complete: send what is free, but keep back the kinds another open mission is waiting for
       doc.querySelectorAll('.vehicle_checkbox:checked').forEach((box) => box.click());
       const free = Object.fromEntries(Object.entries(needed).filter(([k]) => !contended.has(k)));
@@ -10182,6 +10196,7 @@ ${rows
   async function autoAlarmRound(missions, credits, maxTries = 50, vehicles = [], types = {}) {
     const scene = sceneCounts(vehicles);
     refreshRarity(missions, vehicles, types);
+    refreshStarted(vehicles);
     if (!setting('autoAlarm')) return 0;
     const openIds = new Set(
       [...document.querySelectorAll('iframe.lightbox_iframe')].filter((f) => f.offsetParent !== null).map((f) => (f.src.match(/\/missions\/(\d+)/) || [])[1]),
@@ -10189,9 +10204,15 @@ ${rows
     // Escalated missions need MORE vehicles now: try them again right away and before the rest
     const escalated = new Set();
     missions.forEach((m) => {
-      if (isEscalated(m, smartSeenType.get(m.id))) {
+      // An escalation without a type change (the game just adds vehicles to the missing list) shows as a higher total missing
+      const missingTotal = Object.values(m.missing?.missing || {}).reduce((a, b) => a + b, 0);
+      const grew = smartSeenMissing.has(m.id) && missingTotal > smartSeenMissing.get(m.id) && startedById.has(m.id);
+      smartSeenMissing.set(m.id, missingTotal);
+      if (isEscalated(m, smartSeenType.get(m.id)) || grew) {
         escalated.add(m.id);
         smartRetryAt.delete(m.id);
+        escalatedUntil.set(m.id, Date.now() + 15 * 60e3);
+        log(`⬆️ Opgeschaald: ${m.caption}${grew ? ' (er worden meer voertuigen gevraagd)' : ' (groter type)'}`);
       }
       smartSeenType.set(m.id, m.typeId);
     });
@@ -10240,9 +10261,11 @@ ${rows
     for (const m of candidates) {
       // A mission whose red bar is running is pushed: nothing is held back for other missions
       // The best few missions may take scarce kinds too: otherwise every kind is "scarce" in a busy game and nothing leaves
-      const contended = m.urgent > 0 || (setting('topFirst') && sent < SMART_TOP_FIRST) ? new Set() : scarce;
+      // A mission that already has vehicles on the way is never held back: it gets what is free and completes later
+      const startedHere = startedById.has(m.id);
+      const contended = m.urgent > 0 || startedHere || (setting('topFirst') && sent < SMART_TOP_FIRST) ? new Set() : scarce;
       tried += 1;
-      const result = await alarmMissionInBackground(m.id, contended).catch((e) => (log('auto alarm', m.id, e), 'error'));
+      const result = await alarmMissionInBackground(m.id, contended, startedHere).catch((e) => (log('auto alarm', m.id, e), 'error'));
       smartRetryAt.set(m.id, Date.now() + (m.urgent > 0 && result !== 'sent' ? 0.5 : result === 'sent' ? 2 : result === 'partial' ? 1 : result === 'nothing' ? 10 : 3) * 60e3);
       if (result !== 'sent') note(m, result === 'partial' ? 'deels gealarmeerd' : result === 'error' ? 'fout bij alarmeren' : result === 'nothing' ? 'niets te sturen (geen alarmeerformulier of niets nodig)' : `niet compleet: mist ${(smartShortReason.get(m.id) || []).map((k) => DISPATCH_CATEGORIES[k]?.label || k).join(', ')}`);
       if (result === 'incomplete') (smartShortReason.get(m.id) || []).forEach((k) => (blocked[k] = (blocked[k] || 0) + 1));
@@ -10284,6 +10307,7 @@ ${rows
       if (!missionRows.some((m) => m.state !== 'green')) return;
       const [vehicles, buildings, types, credits] = await Promise.all([fetchJson('/api/vehicles'), fetchJson('/api/buildings'), loadMissionTypes(), loadMissionCredits()]);
       refreshRarity(missionRows, vehicles, types);
+      refreshStarted(vehicles);
       const recallInput = {
         missions: missionRows,
         vehicles,
