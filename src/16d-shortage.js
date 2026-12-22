@@ -3,7 +3,10 @@
   /* ------------------------------------------------------------------ */
 
   // Shop prices (credits) read from the vehicle shop, Dec 2026; other kinds fall back to an estimate
-  const SHORTAGE_PRICE = { mobile_command_vehicles: 25500, elw3: 27500, water_tankers: 17000, gwmess: 18300, hazmat_vehicles: 19200, spokesman: 15000, diver_units: 10000, diver_trailer: 9000 };
+  const SHORTAGE_PRICE = { mobile_command_vehicles: 25500, elw3: 27500, water_tankers: 17000, gwmess: 18300, hazmat_vehicles: 19200, spokesman: 15000, diver_units: 10000, diver_trailer: 9000, thatched_firefighting: 31000, livestock_hoist: 31000 };
+  // DB-RI and DB-VI are bought together with their trailer (RIA / VIA, 6.000 each): 25.000 + 6.000 per set, 2 parking slots
+  const SHORTAGE_TRAILER = { thatched_firefighting: 'RIA', livestock_hoist: 'VIA' };
+  const SHORTAGE_SLOTS = { thatched_firefighting: 2, livestock_hoist: 2 };
   // Education the shop names for the vehicle (blue bar); null = none needed, anyone can drive it (WT/SL)
   const SHORTAGE_TRAINING = {
     mobile_command_vehicles: 'Hoofd Officier van Dienst - Brandweer (brandweeracademie)',
@@ -14,12 +17,14 @@
     diver_units: 'Duiker/Duikploegleider (brandweeracademie, bemanning min. 4)',
     diver_trailer: null,
     water_tankers: null,
+    thatched_firefighting: 'Specialist Rietdakbrandbestrijder (brandweeracademie, min. 2 personen)',
+    livestock_hoist: 'Veeredder (brandweeracademie, min. 4 personen)',
   };
   const SHORTAGE_MIN_BY_KIND = { diver_trailer: 1 }; // cheap trailer that one mission waits for forever: buy at once
   const SHORTAGE_MIN_WAITING = 3; // at least this many open missions must wait for the same kind
   const SHORTAGE_MAX_EXTRA = 6;
   // Kinds that can only be bought at a station that has this building extension (STATION_EXTENSIONS typeId; 6 = Waterongevallenbestrijding, 400.000)
-  const SHORTAGE_EXTENSION = { diver_units: 6, diver_trailer: 6 };
+  const SHORTAGE_EXTENSION = { diver_units: 6, diver_trailer: 6, thatched_firefighting: 26, livestock_hoist: 27 };
 
   const SMALL_STATION_MAX_LEVEL = 5; // a "klein" post stops at level 5 (Bilthoven: no Uitbouwen option left), a normal one goes much higher
   const maxLevelOf = (b) => (b.small_building ? SMALL_STATION_MAX_LEVEL : 23);
@@ -100,13 +105,15 @@
       extLevels[b.id] = (extLevels[b.id] || 0) + levels;
       return { count: got, levels, levelCost };
     };
-    const extBought = {};
+    const extBought = {}; // `${building id}:${extension type}` or extension type -> already counted in an earlier step
     return Object.entries(waiting)
       .filter(([k, n]) => n >= (SHORTAGE_MIN_BY_KIND[k] || SHORTAGE_MIN_WAITING) && n > (owned[k] || 0))
       .flatMap(([k, n]) => {
         let remaining = Math.min(SHORTAGE_MAX_EXTRA, n - (owned[k] || 0));
         const label = DISPATCH_CATEGORIES[k]?.label || k;
-        const ext = SHORTAGE_EXTENSION[k] ? STATION_EXTENSIONS.find((e) => e.typeId === SHORTAGE_EXTENSION[k]) : null;
+        const ext = SHORTAGE_EXTENSION[k] ? [...STATION_EXTENSIONS, ...PLAN_EXTENSIONS].find((e) => e.typeId === SHORTAGE_EXTENSION[k]) : null;
+        const slots = SHORTAGE_SLOTS[k] || 1;
+        const trailer = SHORTAGE_TRAILER[k];
         const hasExt = (b) => !!ext && (b.extensions || []).some((e) => e.type_id === ext.typeId);
         const value = 20 + 8 * n + Math.min(40, (locked[k] || 0) / 2);
         const why = `${n} meldingen (open of de laatste 7 dagen) misten een ${label} en je hebt er ${owned[k] || 0}: ${locked[k] || 0} voertuigen staan daardoor vast · ${formatCredits(SHORTAGE_PRICE[k])} per stuk`;
@@ -115,21 +122,26 @@
           steps.push({
             tier: 1, kind: 'special', key: 'fire', shortage: true, icon: '🚨', title: `Tekort ${label}`, b: host, value,
             cost: count * SHORTAGE_PRICE[k] + levelCost + extCost,
-            action: `${count} extra ${label} kopen${levels ? ` (+ ${levels}× kazerne uitbouwen)` : ''}${extCost ? ' (+ uitbreiding)' : ''}`,
+            action: `${count} extra ${label}${trailer ? ` + ${trailer}` : ''} kopen${levels ? ` (+ ${levels}× kazerne uitbouwen)` : ''}${extCost ? ' (+ uitbreiding)' : ''}`,
             why: `${why} · ${note}`,
             url: urlHost ? (levels ? `/buildings/${urlHost.id}/expand` : `/buildings/${urlHost.id}/vehicles/new`) : '/',
           });
         // 1. Posts where people are already trained for it: no new course, buy (and level up) right there
         (trained[k] || [])
           .map((t) => ({ ...t, b: stations.find((s) => s.id === t.station.id) }))
-          .filter((t) => t.b && (!ext || hasExt(t.b)))
-          .sort((x, y) => Number(roomOf(y.b) > 0) - Number(roomOf(x.b) > 0) || y.spare - x.spare || (x.b.level || 0) - (y.b.level || 0))
+          .filter((t) => t.b)
+          .sort((x, y) => Number(hasExt(y.b)) - Number(hasExt(x.b)) || Number(roomOf(y.b) > 0) - Number(roomOf(x.b) > 0) || y.spare - x.spare || (x.b.level || 0) - (y.b.level || 0))
           .forEach((t) => {
             if (remaining <= 0) return;
-            const got = takeAt(t.b, Math.min(remaining, Math.floor(t.spare / t.crewPer)));
-            if (!got.count) return;
-            remaining -= got.count;
-            push(t.b, got.count, got.levels, got.levelCost, 0, `🎓 al ${t.trained} opgeleid op ${shortPost(t.b.caption)}${got.levels ? ` · kazerne daar eerst uitbouwen (level ${(t.b.level || 0) + (extLevels[t.b.id] || 0) - got.levels} → ${(t.b.level || 0) + (extLevels[t.b.id] || 0)}, ${formatCredits(got.levelCost)})` : ' · er is nog plek'}`);
+            const got = takeAt(t.b, Math.min(remaining, Math.floor(t.spare / t.crewPer)) * slots);
+            const units = Math.floor(got.count / slots);
+            if (!units) return;
+            remaining -= units;
+            // The extension is bought once per post, at the first step there
+            const extKey = ext ? `${t.b.id}:${ext.typeId}` : '';
+            const extCost = ext && !hasExt(t.b) && !extBought[extKey] ? ext.price : 0;
+            if (extCost) extBought[extKey] = true;
+            push(t.b, units, got.levels, got.levelCost, extCost, `🎓 al ${t.trained} opgeleid op ${shortPost(t.b.caption)}${extCost ? ` · 🏗️ daar eerst uitbreiding ${ext.name} (${formatCredits(extCost)})` : ext && !hasExt(t.b) ? ` · uitbreiding ${ext.name} volgt in een eerdere stap` : ''}${got.levels ? ` · kazerne daar eerst uitbouwen (level ${(t.b.level || 0) + (extLevels[t.b.id] || 0) - got.levels} → ${(t.b.level || 0) + (extLevels[t.b.id] || 0)}, ${formatCredits(got.levelCost)})` : ' · er is nog plek'}`);
           });
         if (remaining <= 0) return steps;
         // 2. The rest: a post with the needed building extension (WO/WOA), else any post with room, else level one up
@@ -144,14 +156,14 @@
           host = [...stations].sort((x, y) => roomOf(y) - roomOf(x))[0];
           extCost = extBought[ext.typeId] ? 0 : ext.price;
           extBought[ext.typeId] = true;
-          const got = takeAt(host, remaining);
+          const got = takeAt(host, remaining * slots);
           levels = got.levels;
           levelCost = got.levelCost;
           note = `🏗️ eerst uitbreiding ${ext.name} op ${shortPost(host?.caption || '')} (${formatCredits(extCost)})`;
         } else {
           const candidates = (pool.length ? pool : stations).filter((b) => roomOf(b) > 0 || levelsLeft(b) > 0);
           host = candidates.sort((x, y) => Number(roomOf(y) > 0) - Number(roomOf(x) > 0) || (x.level || 0) - (y.level || 0))[0] || stations[0];
-          const got = host ? takeAt(host, remaining) : { count: 0, levels: 0, levelCost: 0 };
+          const got = host ? takeAt(host, remaining * slots) : { count: 0, levels: 0, levelCost: 0 };
           levels = got.levels;
           levelCost = got.levelCost;
           if (ext) note = `✅ ${ext.name} al aanwezig op ${shortPost(host?.caption || '')}`;

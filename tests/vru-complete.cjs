@@ -451,6 +451,21 @@ const checks = {
     // Post 1: 2 trained but its own VEB uses both; post 2: 4 trained = 2 new VEB, level 1 -> 2 is 50.000 and fills the post
     return steps.length >= 1 && steps[0].b.id === 2 && /uitbouwen/.test(steps[0].action) && /al 4 opgeleid/.test(steps[0].why) && steps[0].url === '/buildings/2/expand' && !steps.some((s) => s.b.id === 1 && /opgeleid/.test(s.why));
   })(),
+  // DB-RI + RIA set: bought where people are already trained, the Rietkap extension is bought there when the post lacks it
+  shortageThatchedSet: (() => {
+    const ext = [{ type_id: 26, available: true, caption: 'Rietkapbrandbestrijding' }];
+    const vs = [{ id: 1, vehicle_type: 153, building_id: 1 }, { id: 2, vehicle_type: 153, building_id: 1 }, { id: 3, vehicle_type: 154, building_id: 1 }, { id: 4, vehicle_type: 3, building_id: 2 }, { id: 5, vehicle_type: 3, building_id: 2 }];
+    const bs = [{ id: 1, building_type: 0, caption: 'BRW 09-06 Werkhoven', level: 3, small_building: true, extensions: ext }, { id: 2, building_type: 0, caption: 'BRW 09-44 Leidsche Rijn', level: 3, small_building: true, extensions: [] }];
+    const mk = (id) => ({ id, state: 'red', missing: { missing: { thatched_firefighting: 1 }, unknown: [] } });
+    const personnel = {
+      keyOf: (n) => (n === 'Specialist Rietdakbrandbestrijder' ? 'riet' : null),
+      typeInfo: { 153: { education: 'Specialist Rietdakbrandbestrijder', minCrew: 2 } },
+      stations: bs,
+      people: [{ buildingId: 1, keys: ['riet'] }, { buildingId: 1, keys: ['riet'] }, { buildingId: 2, keys: ['riet'] }, { buildingId: 2, keys: ['riet'] }, { buildingId: 2, keys: ['riet'] }, { buildingId: 2, keys: ['riet'] }],
+    };
+    const steps = w.__mks.shortageSteps([mk('a'), mk('b'), mk('c')], vs, bs, undefined, {}, w.__mks.shortageTrained(personnel, vs));
+    return steps.length === 1 && steps[0].b.id === 2 && /RIA/.test(steps[0].action) && /uitbreiding/.test(steps[0].action) && steps[0].cost === 31000 + 150000 && /al 4 opgeleid/.test(steps[0].why);
+  })(),
   trainingNeeds: (() => {
     const b = [{ id: 5, building_type: 3, caption: 'AWB 09-124' }, { id: 6, building_type: 3, caption: 'AWB 09-125' }];
     const vs = [{ id: 1, building_id: 5, caption: 'AWB 09-124 NHT' }, { id: 2, building_id: 6, caption: 'AWB 09-125 NHT' }];
