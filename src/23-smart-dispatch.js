@@ -552,18 +552,26 @@
     body.set('commit', 'Alarmeren');
     const chosen = [...doc.querySelectorAll('#mission-form .vehicle_checkbox:checked')].map((c) => String(c.value));
     const res = await fetch(form.getAttribute('action'), { method: 'POST', body, credentials: 'include' });
-    // A 200 answer does not mean the game sent anything: check that at least one chosen vehicle really got this mission
+    // A 200 answer does not mean the game sent anything: check that at least one chosen vehicle really got this mission.
+    // The game can take a few seconds to register it, so look again before calling it ignored
     if (res.ok && chosen.length) {
-      await new Promise((r) => setTimeout(r, 1500));
-      const after = await fetchJson('/api/vehicles').catch(() => null);
-      if (after) {
-        const went = after.filter((v) => chosen.includes(String(v.id)) && (String(v.target_id) === String(missionId) || String(v.queued_mission_id) === String(missionId)));
-        const known = after.filter((v) => chosen.includes(String(v.id)));
-        if (known.length && !went.length) {
-          const names = known.slice(0, 4).map((v) => v.caption).join(', ');
-          logLine(`[Autopiloot] Alarm voor ${missionTitle(doc).slice(0, 30)} genegeerd door het spel: ${names || chosen.length + ' voertuigen'} vertrok niet (${formatClock(Date.now())})`);
-          return 'error';
-        }
+      let known = [];
+      let went = [];
+      for (const wait of [1500, 3500]) {
+        await new Promise((r) => setTimeout(r, wait));
+        const after = await fetchJson('/api/vehicles').catch(() => null);
+        if (!after) break;
+        known = after.filter((v) => chosen.includes(String(v.id)));
+        went = known.filter((v) => String(v.target_id) === String(missionId) || String(v.queued_mission_id) === String(missionId));
+        if (went.length || !known.length) break;
+      }
+      if (known.length && !went.length) {
+        // What the game answered and where the vehicles are now: the answer to "why does it not leave?"
+        const reply = await res.clone().text().catch(() => '');
+        const flash = (new DOMParser().parseFromString(reply, 'text/html').querySelector('.alert:not([hidden]), #flash, .flash')?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 140);
+        const state = known.slice(0, 3).map((v) => `${v.caption} fms ${v.fms_real}${v.target_id ? ` → ${v.target_id}` : ''}${v.queued_mission_id ? ` wachtrij ${v.queued_mission_id}` : ''}`).join(', ');
+        logLine(`[Autopiloot] Alarm voor ${missionTitle(doc).slice(0, 30)} genegeerd door het spel: ${state} · antwoord ${res.status} ${new URL(res.url || '/', location.href).pathname}${flash ? ` · "${flash}"` : ''} (${formatClock(Date.now())})`);
+        return 'error';
       }
     }
     if (res.ok) {
