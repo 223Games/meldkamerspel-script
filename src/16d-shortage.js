@@ -23,7 +23,7 @@
   };
   const SHORTAGE_MIN_BY_KIND = { diver_trailer: 1 }; // cheap trailer that one mission waits for forever: buy at once
   const SHORTAGE_MIN_WAITING = 3; // at least this many open missions must wait for the same kind
-  const SHORTAGE_MAX_EXTRA = 6;
+  const SHORTAGE_MAX_EXTRA = 2; // per kind per round; the advice is recalculated after every purchase
   // Kinds that can only be bought at a station that has this building extension (STATION_EXTENSIONS typeId; 6 = Waterongevallenbestrijding, 400.000)
   const SHORTAGE_EXTENSION = { diver_units: 6, diver_trailer: 6, thatched_firefighting: 26, livestock_hoist: 27 };
 

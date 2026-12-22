@@ -430,7 +430,7 @@ const checks = {
     const full = w.__mks.shortageSteps([mk('m1'), mk('m2'), mk('m3'), mk('m4'), mk('m5')], vs, [{ id: 9, building_type: 0, caption: 'BRW 09-01', level: 1 }]);
     const none = w.__mks.shortageSteps([mk('m1'), mk('m2')], vs, bs);
     const s = w.__mks.shortageSteps([mk('m1'), mk('m2'), mk('m3'), mk('m4'), mk('m5')], vs, bs);
-    return none.length === 0 && s.length === 1 && /3 extra HOvD/.test(s[0].action) && s[0].cost === 3 * 25500 && s[0].url === '/buildings/9/vehicles/new' && full.length === 1 && full[0].cost > 3 * 25500 && /uitbouwen/.test(full[0].action) && /vol/.test(full[0].why) && full[0].url === '/buildings/9/expand';
+    return none.length === 0 && s.length === 1 && /2 extra HOvD/.test(s[0].action) && s[0].cost === 2 * 25500 && s[0].url === '/buildings/9/vehicles/new' && full.length === 1 && full[0].cost > 2 * 25500 && /uitbouwen/.test(full[0].action) && /vol/.test(full[0].why) && full[0].url === '/buildings/9/expand';
   })(),
   // WOA (type 36) counts as a diver trailer; WO/WOA are bought where the Waterongevallenbestrijding extension (400.000) already is
   shortageExtension: (() => {
