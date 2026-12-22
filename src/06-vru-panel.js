@@ -421,6 +421,7 @@
           act: cc.querySelectorAll('[data-mks-step="now"]').length,
           opt: cc.querySelectorAll('[data-mks-step="later"]').length,
         })),
+        card('advice', '⚠️ Voertuigen zonder juiste opleiding', untrainedVehiclesNode(), (cc) => ({ act: cc.querySelectorAll('[data-mks-untrained]').length, opt: 0 })),
         card('advice', '📊 Wat echt vaak nodig is (en wat je ervan hebt)', await renderDemandOverview(), null),
         card('advice', '🎓 Personeel dat opgeleid moet worden', await renderTraining(), (cc) => ({
           act: cc.querySelectorAll('[data-mks-training="act"]').length,

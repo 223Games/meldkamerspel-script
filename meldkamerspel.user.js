@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      8.6.25
+// @version      8.6.26
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -3184,6 +3184,7 @@
           act: cc.querySelectorAll('[data-mks-step="now"]').length,
           opt: cc.querySelectorAll('[data-mks-step="later"]').length,
         })),
+        card('advice', '⚠️ Voertuigen zonder juiste opleiding', untrainedVehiclesNode(), (cc) => ({ act: cc.querySelectorAll('[data-mks-untrained]').length, opt: 0 })),
         card('advice', '📊 Wat echt vaak nodig is (en wat je ervan hebt)', await renderDemandOverview(), null),
         card('advice', '🎓 Personeel dat opgeleid moet worden', await renderTraining(), (cc) => ({
           act: cc.querySelectorAll('[data-mks-training="act"]').length,
@@ -10303,7 +10304,10 @@ ${rows
         const flash = ([...replyDoc.querySelectorAll('.alert:not([hidden]), #flash, .flash')].map((e) => e.textContent).find((t) => /geen geschikt personeel|fout|niet/i.test(t)) || '').replace(/\s+/g, ' ').trim().slice(0, 140);
         const state = known.slice(0, 3).map((v) => `${v.caption} fms ${v.fms_real}${v.target_id ? ` → ${v.target_id}` : ''}${v.queued_mission_id ? ` wachtrij ${v.queued_mission_id}` : ''}`).join(', ');
         const refused = [...replyText.matchAll(/×?\s*([A-Z]{2,4} [\d-]+ [A-Z-]+)\s+heeft geen geschikt personeel/g)].map((m) => m[1]);
-        known.filter((v) => refused.includes(v.caption)).forEach((v) => noSuitableCrew.set(String(v.id), Date.now() + NO_SUITABLE_CREW_PAUSE));
+        known.filter((v) => refused.includes(v.caption)).forEach((v) => {
+          noSuitableCrew.set(String(v.id), Date.now() + NO_SUITABLE_CREW_PAUSE);
+          noSuitableCaption.set(String(v.id), v.caption);
+        });
         if (refused.length) logLine(`[Autopiloot] ${refused.join(', ')}: geen vrij personeel met de juiste opleiding (de opgeleiden zitten in een ander voertuig of er zijn er te weinig): ${Math.round(NO_SUITABLE_CREW_PAUSE / 60e3)} min overgeslagen, personeel opleiden of verplaatsen (${formatClock(Date.now())})`);
         logLine(`[Autopiloot] Alarm voor ${missionTitle(doc).slice(0, 30)} genegeerd door het spel: ${state} · antwoord ${res.status} ${new URL(res.url || '/', location.href).pathname}${flash ? ` · "${flash}"` : ''} (${formatClock(Date.now())})`);
         return 'error';
@@ -10318,7 +10322,32 @@ ${rows
 
   const SMART_TOP_FIRST = 3; // per round: this many missions may use scarce kinds before the rest is held back
   const NO_SUITABLE_CREW_PAUSE = 15 * 60e3;
+  const noSuitableCaption = new Map(); // vehicleId -> caption, shown in the Advies tab (kept after the pause ends)
   const noSuitableCrew = new Map(); // vehicleId -> until when it is skipped after the game refused it for lack of trained personnel
+  /** Advies card: vehicles the game refused for missing education, each with the way to fix it. */
+  function untrainedVehiclesNode() {
+    const box = document.createElement('div');
+    if (!noSuitableCaption.size) {
+      box.textContent = 'Geen voertuigen gemeld waarvan de bemanning de juiste opleiding mist.';
+      return box;
+    }
+    const intro = document.createElement('div');
+    intro.textContent = 'Het spel weigert deze voertuigen: er is bemanning, maar niemand (vrij) heeft de juiste opleiding. De autopiloot slaat ze 15 min over. Oplossing: zet een opgeleide collega in dit voertuig, of laat 1–2 van de bemanning de cursus doen (zie 🎓 hieronder).';
+    box.append(intro);
+    noSuitableCaption.forEach((caption, id) => {
+      const row = document.createElement('div');
+      row.dataset.mksUntrained = id;
+      row.append(`⚠️ ${caption}: `);
+      const crew = document.createElement('a');
+      crew.href = `/vehicles/${id}/zuweisung`;
+      crew.target = '_blank';
+      crew.textContent = 'Personeel toewijzen →';
+      row.append(crew);
+      box.append(row);
+    });
+    return box;
+  }
+
   const smartRetryAt = new Map(); // missionId -> earliest next attempt
   const smartShortReason = new Map(); // missionId -> categories that were not free at the last attempt
   const smartSeenType = new Map(); // missionId -> mission type id last seen (to notice escalations)
