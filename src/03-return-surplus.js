@@ -83,6 +83,24 @@
       });
     if (!surplus.length) return;
 
+    // A trailer (WOA, RIA…) that stays needs its tractor: never recall a vehicle of the same station while one is kept
+    const keptTrailerBuildings = new Set();
+    const vehicleIdOf = (row) => row.querySelector('a[href^="/vehicles/"]')?.getAttribute('href')?.match(/\/vehicles\/(\d+)/)?.[1];
+    const surplusRows = new Set(surplus.map((x) => x.row));
+    if (rows.some((row) => !surplusRows.has(row) && /\b(WOA|RIA|VIA|MSA)\b/.test(row.textContent))) {
+      const fleet = await fetchJson('/api/vehicles');
+      const byId = new Map(fleet.map((v) => [String(v.id), v]));
+      rows.filter((row) => !surplusRows.has(row)).forEach((row) => {
+        const v = byId.get(vehicleIdOf(row));
+        if (v && (v.tractive_random === true || v.tractive_vehicle_id)) keptTrailerBuildings.add(v.building_id);
+      });
+      for (let i = surplus.length - 1; i >= 0; i--) {
+        const v = byId.get(vehicleIdOf(surplus[i].row));
+        if (v && keptTrailerBuildings.has(v.building_id) && !(v.tractive_random === true)) surplus.splice(i, 1);
+      }
+      if (!surplus.length) return;
+    }
+
     const returned = [];
     for (const { row, link } of surplus) {
       const res = await followBackLink(link);

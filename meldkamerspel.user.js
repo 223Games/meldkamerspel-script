@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      8.6.7
+// @version      8.6.8
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -639,6 +639,24 @@
       });
     if (!surplus.length) return;
 
+    // A trailer (WOA, RIA…) that stays needs its tractor: never recall a vehicle of the same station while one is kept
+    const keptTrailerBuildings = new Set();
+    const vehicleIdOf = (row) => row.querySelector('a[href^="/vehicles/"]')?.getAttribute('href')?.match(/\/vehicles\/(\d+)/)?.[1];
+    const surplusRows = new Set(surplus.map((x) => x.row));
+    if (rows.some((row) => !surplusRows.has(row) && /\b(WOA|RIA|VIA|MSA)\b/.test(row.textContent))) {
+      const fleet = await fetchJson('/api/vehicles');
+      const byId = new Map(fleet.map((v) => [String(v.id), v]));
+      rows.filter((row) => !surplusRows.has(row)).forEach((row) => {
+        const v = byId.get(vehicleIdOf(row));
+        if (v && (v.tractive_random === true || v.tractive_vehicle_id)) keptTrailerBuildings.add(v.building_id);
+      });
+      for (let i = surplus.length - 1; i >= 0; i--) {
+        const v = byId.get(vehicleIdOf(surplus[i].row));
+        if (v && keptTrailerBuildings.has(v.building_id) && !(v.tractive_random === true)) surplus.splice(i, 1);
+      }
+      if (!surplus.length) return;
+    }
+
     const returned = [];
     for (const { row, link } of surplus) {
       const res = await followBackLink(link);
@@ -1224,6 +1242,33 @@
     });
   }
 
+  /**
+   * A trailer (WOA, RIA, VIA…) only drives together with a tractor from the SAME building that stands at the station
+   * (fms 2): the game picks one (`tractive_random`, in the order of `possible_tractive`) or the trailer has a fixed one.
+   * The page script that does this does not run for the autopilot, so we tick the tractor ourselves. Prefers a tractor
+   * that is already selected for this mission. Returns false when no tractor is free: the trailer cannot go then.
+   */
+  function coupleTractor(doc, row) {
+    const box = row.querySelector('.vehicle_checkbox');
+    const buildingOf = (c) => String(c.getAttribute('building_id') || '').split('_')[0];
+    const boxes = [...doc.querySelectorAll('#vehicle_show_table_body_all .vehicle_checkbox')];
+    const canTow = (c) => c !== box && c.getAttribute('fms') === '2' && !c.disabled && c.getAttribute('trailer') !== '1' && (c.getAttribute('trailer_vehicle_id') || '0') === '0';
+    const fixed = box.getAttribute('tractive_vehicle_id');
+    let tractor;
+    if (fixed && fixed !== '0') {
+      tractor = boxes.find((c) => c.value === fixed && canTow(c));
+    } else {
+      let possible = [];
+      try { possible = JSON.parse(box.getAttribute('possible_tractive') || '[]').map(String); } catch { /* no list: no tractor */ }
+      const fits = boxes.filter((c) => canTow(c) && buildingOf(c) === buildingOf(box) && possible.includes(c.getAttribute('vehicle_type_id')));
+      tractor = fits.find((c) => c.checked) || possible.map((t) => fits.find((c) => c.getAttribute('vehicle_type_id') === t)).find(Boolean);
+    }
+    if (!tractor) return false;
+    if (!tractor.checked) tractor.click();
+    tractor.setAttribute('trailer_vehicle_id', box.value);
+    return true;
+  }
+
   function selectVehicles(doc, needed) {
     const rows = [...doc.querySelectorAll('#vehicle_show_table_body_all tr.vehicle_select_table_tr')].sort(
       (a, b) => parseFloat(a.dataset.distance || 999) - parseFloat(b.dataset.distance || 999),
@@ -1250,6 +1295,10 @@
         if (!rowMatchesCategory(key, row)) continue;
 
         checkbox.click(); // click (not .checked) so the game updates its own counters
+        if (checkbox.getAttribute('trailer') === '1' && !coupleTractor(doc, row)) {
+          checkbox.click(); // no free tractor at that station: leave the trailer where it is
+          continue;
+        }
         tickTowedRows(doc, key, row);
         remaining--;
         selected[key] = (selected[key] || 0) + 1;
@@ -9909,6 +9958,7 @@ ${rows
       const ok = Object.entries(gaps).every(([cat, need]) => {
         const cands = vehicles
           .filter((v) => (v.fms_real === FMS.DRIVING || v.fms_real === FMS.AT_MISSION) && v.target_id && String(v.target_id) !== target.id && !usedVehicles.has(v.id) && !picks.some((p) => p.v.id === v.id) && vehicleCategories(v).includes(cat) && usable(v))
+          .filter((v) => !isTrailer(v) && !vehicles.some((t) => isTrailer(t) && t.building_id === v.building_id && String(t.target_id) === String(v.target_id))) // a trailer and its tractor stay together
           .filter((v) => !patientMissions.has(String(v.target_id)) && !(v.fms_real === FMS.AT_MISSION && vehicleCategories(v).includes('ambulances')))
           .filter((v) => {
             const left = surplus[String(v.target_id)];

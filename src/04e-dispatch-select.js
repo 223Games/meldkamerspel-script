@@ -44,6 +44,33 @@
     });
   }
 
+  /**
+   * A trailer (WOA, RIA, VIA…) only drives together with a tractor from the SAME building that stands at the station
+   * (fms 2): the game picks one (`tractive_random`, in the order of `possible_tractive`) or the trailer has a fixed one.
+   * The page script that does this does not run for the autopilot, so we tick the tractor ourselves. Prefers a tractor
+   * that is already selected for this mission. Returns false when no tractor is free: the trailer cannot go then.
+   */
+  function coupleTractor(doc, row) {
+    const box = row.querySelector('.vehicle_checkbox');
+    const buildingOf = (c) => String(c.getAttribute('building_id') || '').split('_')[0];
+    const boxes = [...doc.querySelectorAll('#vehicle_show_table_body_all .vehicle_checkbox')];
+    const canTow = (c) => c !== box && c.getAttribute('fms') === '2' && !c.disabled && c.getAttribute('trailer') !== '1' && (c.getAttribute('trailer_vehicle_id') || '0') === '0';
+    const fixed = box.getAttribute('tractive_vehicle_id');
+    let tractor;
+    if (fixed && fixed !== '0') {
+      tractor = boxes.find((c) => c.value === fixed && canTow(c));
+    } else {
+      let possible = [];
+      try { possible = JSON.parse(box.getAttribute('possible_tractive') || '[]').map(String); } catch { /* no list: no tractor */ }
+      const fits = boxes.filter((c) => canTow(c) && buildingOf(c) === buildingOf(box) && possible.includes(c.getAttribute('vehicle_type_id')));
+      tractor = fits.find((c) => c.checked) || possible.map((t) => fits.find((c) => c.getAttribute('vehicle_type_id') === t)).find(Boolean);
+    }
+    if (!tractor) return false;
+    if (!tractor.checked) tractor.click();
+    tractor.setAttribute('trailer_vehicle_id', box.value);
+    return true;
+  }
+
   function selectVehicles(doc, needed) {
     const rows = [...doc.querySelectorAll('#vehicle_show_table_body_all tr.vehicle_select_table_tr')].sort(
       (a, b) => parseFloat(a.dataset.distance || 999) - parseFloat(b.dataset.distance || 999),
@@ -70,6 +97,10 @@
         if (!rowMatchesCategory(key, row)) continue;
 
         checkbox.click(); // click (not .checked) so the game updates its own counters
+        if (checkbox.getAttribute('trailer') === '1' && !coupleTractor(doc, row)) {
+          checkbox.click(); // no free tractor at that station: leave the trailer where it is
+          continue;
+        }
         tickTowedRows(doc, key, row);
         remaining--;
         selected[key] = (selected[key] || 0) + 1;

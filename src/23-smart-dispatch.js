@@ -278,6 +278,7 @@
       const ok = Object.entries(gaps).every(([cat, need]) => {
         const cands = vehicles
           .filter((v) => (v.fms_real === FMS.DRIVING || v.fms_real === FMS.AT_MISSION) && v.target_id && String(v.target_id) !== target.id && !usedVehicles.has(v.id) && !picks.some((p) => p.v.id === v.id) && vehicleCategories(v).includes(cat) && usable(v))
+          .filter((v) => !isTrailer(v) && !vehicles.some((t) => isTrailer(t) && t.building_id === v.building_id && String(t.target_id) === String(v.target_id))) // a trailer and its tractor stay together
           .filter((v) => !patientMissions.has(String(v.target_id)) && !(v.fms_real === FMS.AT_MISSION && vehicleCategories(v).includes('ambulances')))
           .filter((v) => {
             const left = surplus[String(v.target_id)];
