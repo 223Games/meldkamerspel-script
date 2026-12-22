@@ -314,6 +314,15 @@ const checks = {
   hopelessMission: hp.length === 1 && hp[0].target.id === '2' && hp[0].vehicles.length === 1 && hp[0].vehicles[0].fromId === '1',
   urgency: ub[0].urgent === 5 && ub[1].urgent === 0 && ub[2].urgent === 0 && ub[3].urgent === 98 && ub[4].urgent === 0,
   urgentBar: urgentP > calmP,
+  // A bought AL and HW that both got the same call sign: the newer one moves up to the next free number
+  duplicateCallSign: (() => {
+    const plan = w.__mks.planFireRenames(fb, [
+      { id: 30, building_id: 1, vehicle_type: 2, caption: 'BRW 09-0852 AL' },
+      { id: 31, building_id: 1, vehicle_type: 18, caption: 'BRW 09-0852 AL' },
+      { id: 32, building_id: 1, vehicle_type: 4, caption: 'BRW 09-0853 HV' },
+    ]);
+    return plan.length === 1 && plan[0].id === 31 && plan[0].to === 'BRW 09-0854 AL';
+  })(),
   startedFirst: (() => {
     w.__mks.refreshStarted([{ fms_real: 3, target_id: 5 }, { fms_real: 1, target_id: 6 }]);
     const started = w.__mks.missionPriority({ id: '5', typeId: '10' }, { 10: 100 }, {});

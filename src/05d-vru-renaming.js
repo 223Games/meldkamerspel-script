@@ -35,7 +35,12 @@
         );
         if (bought) {
           storage.set('pending_rename', null);
-          await renameVehicle(bought.id, pending.name);
+          // Never reuse a call sign another vehicle already carries (an AL and a HW both map to "AL")
+          const taken = new Set(vehicles.filter((v) => v.id !== bought.id).map((v) => (v.caption || '').trim()));
+          let name = pending.name;
+          const m = name.match(/^(.*09-)(\d{2})(\d{2})\b(.*)$/);
+          for (let n = m ? parseInt(m[3], 10) : 0; m && taken.has(name) && n < 99; ) name = `${m[1]}${m[2]}${String(++n).padStart(2, '0')}${m[4]}`;
+          await renameVehicle(bought.id, name);
           return;
         }
         await new Promise((r) => setTimeout(r, 3000));

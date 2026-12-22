@@ -69,6 +69,16 @@
   async function loadStationPersonnel(building, vehicles) {
     const doc = await fetchDoc(`/buildings/${building.id}/personals`);
     const own = vehicles.filter((v) => v.building_id === building.id);
+    // Two vehicles with the same caption (e.g. an AL and a HW both named "AL"): the page only shows the caption, so the people
+    // are shared out by each vehicle's own crew count; matching the first one would make the other look empty forever
+    const allocated = new Map();
+    const vehicleForCaption = (text) => {
+      const same = own.filter((v) => (v.caption || '').trim() === text);
+      if (same.length <= 1) return same[0];
+      const pick = same.find((v) => (allocated.get(v.id) || 0) < (v.assigned_personnel_count || 0)) || same[0];
+      allocated.set(pick.id, (allocated.get(pick.id) || 0) + 1);
+      return pick;
+    };
     const people = [...doc.querySelectorAll('table tbody tr')].map((row) => {
       // "Gebonden aan" is plain text (the vehicle caption), sometimes a link
       const boundCell = row.children[3];
@@ -77,7 +87,7 @@
       const boundVehicleId = boundHref
         ? Number(boundHref.split('/')[2])
         : boundText
-          ? own.find((v) => v.caption.trim() === boundText)?.id ?? -1 // -1: bound, vehicle unknown
+          ? vehicleForCaption(boundText)?.id ?? -1 // -1: bound, vehicle unknown
           : null;
       let keys = [];
       try {

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      8.6.11
+// @version      8.6.12
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -2702,7 +2702,12 @@
         );
         if (bought) {
           storage.set('pending_rename', null);
-          await renameVehicle(bought.id, pending.name);
+          // Never reuse a call sign another vehicle already carries (an AL and a HW both map to "AL")
+          const taken = new Set(vehicles.filter((v) => v.id !== bought.id).map((v) => (v.caption || '').trim()));
+          let name = pending.name;
+          const m = name.match(/^(.*09-)(\d{2})(\d{2})\b(.*)$/);
+          for (let n = m ? parseInt(m[3], 10) : 0; m && taken.has(name) && n < 99; ) name = `${m[1]}${m[2]}${String(++n).padStart(2, '0')}${m[4]}`;
+          await renameVehicle(bought.id, name);
           return;
         }
         await new Promise((r) => setTimeout(r, 3000));
@@ -3980,6 +3985,16 @@
   async function loadStationPersonnel(building, vehicles) {
     const doc = await fetchDoc(`/buildings/${building.id}/personals`);
     const own = vehicles.filter((v) => v.building_id === building.id);
+    // Two vehicles with the same caption (e.g. an AL and a HW both named "AL"): the page only shows the caption, so the people
+    // are shared out by each vehicle's own crew count; matching the first one would make the other look empty forever
+    const allocated = new Map();
+    const vehicleForCaption = (text) => {
+      const same = own.filter((v) => (v.caption || '').trim() === text);
+      if (same.length <= 1) return same[0];
+      const pick = same.find((v) => (allocated.get(v.id) || 0) < (v.assigned_personnel_count || 0)) || same[0];
+      allocated.set(pick.id, (allocated.get(pick.id) || 0) + 1);
+      return pick;
+    };
     const people = [...doc.querySelectorAll('table tbody tr')].map((row) => {
       // "Gebonden aan" is plain text (the vehicle caption), sometimes a link
       const boundCell = row.children[3];
@@ -3988,7 +4003,7 @@
       const boundVehicleId = boundHref
         ? Number(boundHref.split('/')[2])
         : boundText
-          ? own.find((v) => v.caption.trim() === boundText)?.id ?? -1 // -1: bound, vehicle unknown
+          ? vehicleForCaption(boundText)?.id ?? -1 // -1: bound, vehicle unknown
           : null;
       let keys = [];
       try {
@@ -10537,6 +10552,21 @@ ${rows
         const label = woa ? 'WOA' : labelOf(v.vehicle_type) || (v.caption || '').trim();
         plan.push({ id: v.id, from: v.caption, to: `${CONFIG.vru.prefix} 09-${suffix} ${label}`.trim() });
       });
+    // Two vehicles with exactly the same call sign (a bought AL and HW both got "09-0952 AL"): the newer one moves up to the next free number
+    const firstOf = new Map();
+    [...vehicles].sort((a, b) => a.id - b.id).forEach((v) => {
+      const m = (v.caption || '').match(/^(.*09-)(\d{2})(\d{2})\b(.*)$/);
+      if (!m || !posts[v.building_id] || m[2] !== posts[v.building_id]) return;
+      const key = `${m[2]}${m[3]}`;
+      if (!firstOf.has(key)) return firstOf.set(key, v.id);
+      let n = parseInt(m[3], 10) + 1;
+      while (n <= 99 && used.has(`${m[2]}${String(n).padStart(2, '0')}`)) n += 1;
+      if (n > 99) return;
+      const suffix = `${m[2]}${String(n).padStart(2, '0')}`;
+      used.add(suffix);
+      firstOf.set(suffix, v.id);
+      plan.push({ id: v.id, from: v.caption, to: `${m[1]}${suffix}${m[4]}` });
+    });
     return plan;
   }
 

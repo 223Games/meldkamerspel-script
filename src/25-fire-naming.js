@@ -48,6 +48,21 @@
         const label = woa ? 'WOA' : labelOf(v.vehicle_type) || (v.caption || '').trim();
         plan.push({ id: v.id, from: v.caption, to: `${CONFIG.vru.prefix} 09-${suffix} ${label}`.trim() });
       });
+    // Two vehicles with exactly the same call sign (a bought AL and HW both got "09-0952 AL"): the newer one moves up to the next free number
+    const firstOf = new Map();
+    [...vehicles].sort((a, b) => a.id - b.id).forEach((v) => {
+      const m = (v.caption || '').match(/^(.*09-)(\d{2})(\d{2})\b(.*)$/);
+      if (!m || !posts[v.building_id] || m[2] !== posts[v.building_id]) return;
+      const key = `${m[2]}${m[3]}`;
+      if (!firstOf.has(key)) return firstOf.set(key, v.id);
+      let n = parseInt(m[3], 10) + 1;
+      while (n <= 99 && used.has(`${m[2]}${String(n).padStart(2, '0')}`)) n += 1;
+      if (n > 99) return;
+      const suffix = `${m[2]}${String(n).padStart(2, '0')}`;
+      used.add(suffix);
+      firstOf.set(suffix, v.id);
+      plan.push({ id: v.id, from: v.caption, to: `${m[1]}${suffix}${m[4]}` });
+    });
     return plan;
   }
 
