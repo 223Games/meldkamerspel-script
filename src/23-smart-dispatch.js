@@ -708,7 +708,6 @@
       await loadWaterTable(buildings).catch(() => ({}));
       refreshRarity(missionRows, vehicles, types);
       refreshStarted(vehicles);
-      setUnitShortage(missionRows);
       const recallInput = {
         missions: missionRows,
         vehicles,

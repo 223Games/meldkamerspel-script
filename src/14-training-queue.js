@@ -129,18 +129,6 @@
         academyNote: academyLine(r.item.cat, academyStates?.[r.item.cat]), noAcademy: !r.academy, score: 3000 + r.item.demand,
       };
     });
-    // Open missions wait for an OvD-P: train one spare person in advance, so the 3rd vehicle can drive the day it is bought
-    const hq = buildings.find((b) => b.building_type === BUILDING.POLICE_HQ);
-    if (hq && unitShortage.ovdp >= OVDP_EXTRA_MIN_WAITING && !police.some((r) => r.station?.id === hq.id && /Officier van Dienst - Politie/i.test(r.education))) {
-      const info = educationAt(hq, 'Officier van Dienst - Politie', policeEducation?.[hq.id]);
-      if (info && info.free === 0 && info.training === 0) {
-        const lesson = (academyStates?.police?.running || []).find((l) => String(l.name).toLowerCase() === 'officier van dienst - politie');
-        police.push({
-          cat: 'police', education: 'Officier van Dienst - Politie', vehicle: 'OvD-P (extra)', owned: true, missions: 0, unlocked: 1966, people: 1, station: hq,
-          running: lesson ? { endsAt: lesson.endsAt } : null, days: null, academyNote: academyLine('police', academyStates?.police), noAcademy: false, score: 3000 + 1966,
-        });
-      }
-    }
     const queue = [...buildTrainingQueue(collectSpecialists(data, buildings, vehicles), academyState, untrainedExtensionNeeds(data, notOwnedStats())), ...police].sort(
       (a, b) => !!a.running - !!b.running || b.score - a.score
     );
