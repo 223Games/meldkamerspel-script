@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      8.6.18
+// @version      8.6.19
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -10186,6 +10186,8 @@ ${rows
   const smartTouched = new Map(); // vehicleId / 't'+missionId -> timestamp
   let smartBusy = false;
   const smartAbandonSeen = new Map();
+  const WINDOW_OPEN_GRACE = 3 * 60e3;
+  const windowOpenSince = new Map(); // missionId -> when its window was first seen open
   let smartWhyText = '';
   let smartWhyLogged = '';
   let smartCrewlessLogged = '';
@@ -10298,6 +10300,11 @@ ${rows
     const openIds = new Set(
       [...document.querySelectorAll('iframe.lightbox_iframe')].filter((f) => f.offsetParent !== null).map((f) => (f.src.match(/\/missions\/(\d+)/) || [])[1]),
     );
+    // A window left open for a long time (forgotten) must not block the mission forever: only a window that has been
+    // open for less than WINDOW_OPEN_GRACE counts as "you are looking at it"
+    [...windowOpenSince.keys()].forEach((id) => !openIds.has(id) && windowOpenSince.delete(id));
+    openIds.forEach((id) => !windowOpenSince.has(id) && windowOpenSince.set(id, Date.now()));
+    [...openIds].forEach((id) => Date.now() - windowOpenSince.get(id) >= WINDOW_OPEN_GRACE && openIds.delete(id));
     // Escalated missions need MORE vehicles now: try them again right away and before the rest
     const escalated = new Set();
     missions.forEach((m) => {
