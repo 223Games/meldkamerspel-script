@@ -27,7 +27,7 @@
   const EVENT_BONUS = 2000; // above a normal mission, below one that is already running (STARTED_BONUS)
   function missionValue(mission, credits, eventBonus = setting('eventPriority')) {
     const base = credits[mission.typeId] || 0;
-    return mission.isEvent && eventBonus ? base * 1.5 + EVENT_BONUS : base;
+    return mission.isEvent && eventBonus ? base * 1.5 + EVENT_BONUS + eventTaskBonus : base;
   }
 
   const smartBarSeen = new Map(); // missionId -> last bar width seen
@@ -653,6 +653,7 @@
   }
 
   async function autoAlarmRound(missions, credits, maxTries = 50, vehicles = [], types = {}) {
+    await refreshEventTasks().catch(() => {}); // event tasks that are almost done make event missions worth more
     const scene = sceneCounts(vehicles);
     refreshRarity(missions, vehicles, types);
     refreshStarted(vehicles);
