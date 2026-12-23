@@ -24,9 +24,10 @@
    * How much a mission is worth when choosing between them: average credits, with a modest bonus for events
    * (open days, exercises) because they usually pay well and expire. Pure.
    */
+  const EVENT_BONUS = 2000; // above a normal mission, below one that is already running (STARTED_BONUS)
   function missionValue(mission, credits, eventBonus = setting('eventPriority')) {
     const base = credits[mission.typeId] || 0;
-    return mission.isEvent && eventBonus ? base * 1.5 + 300 : base;
+    return mission.isEvent && eventBonus ? base * 1.5 + EVENT_BONUS : base;
   }
 
   const smartBarSeen = new Map(); // missionId -> last bar width seen
