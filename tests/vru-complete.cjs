@@ -245,7 +245,7 @@ const checks = {
     const one = me();
     const step = w.__mks.expansionSteps(w.__mks.expansionStatus(posts, [hq]), [hq], [], 1e6, {}).find((x) => x.key === 'me');
     w.__mks.setOvdpWaiting(waiting(0));
-    return none && one.missing === 1 && one.spots[0].name !== 'Utrecht Centrum' && !!step && /OvD-P/.test(step.why);
+    return none && one.missing === 1 && one.spots[0].name !== 'Utrecht Centrum' && !!step && /OvD-P/.test(step.why) && step.shortage === true;
   })(),
   policeAmbulanceSpecials: (() => {
     const pol = { id: 1, caption: 'POL 44 Utrecht Zuid', building_type: 5, level: 3, extensions: [] };
