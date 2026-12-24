@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meldkamerspel → Home Assistant + Alarmeerhulp + VRU
 // @namespace    https://223studio.nl/
-// @version      8.6.29
+// @version      8.6.30
 // @description  HA lamp feedback, dispatch assistant and VRU (Veiligheidsregio Utrecht) naming for stations and vehicles
 // @match        https://www.meldkamerspel.com/*
 // @match        https://meldkamerspel.com/*
@@ -957,6 +957,7 @@
   /* ------------------------------------------------------------------ */
 
   // caption: vehicle type caption in the vehicle tables, missing: name in "Missende voertuigen"
+  const GGB_MIN_PATIENTS = 5; // "more than 4 patients"
   const DISPATCH_CATEGORIES = {
     // Nature fire vehicle (game key contains "brush"): TST-NB / NBV, type ids 12, 14, 15.
     // First, so "Tankautospuit natuurbrand…" in a missing text isn't read as a plain TS.
@@ -994,6 +995,9 @@
     ovdp: { label: 'OvD-P', caption: /\bOVD-?P\b/i, typeIds: ['35'], missing: /Offici(er|eren) van Dienst - Politie|\bOvD-?P\b/i },
     police_cars: { label: 'POL', caption: /Noodhulp|\bNH-O\b/i, typeIds: ['22', '59'], missing: /Noodhulpeenhe|Politie(auto|bus)|Dienstauto/i },
     ambulances: { label: 'AWB', caption: /^(Ambulance|Zorgambulance|B-ambulance|MC-Ambulance|Medium Care)/i, typeIds: ['16'], missing: /^(Ambulance|Zorgambulance|Medium Care)/i },
+    // GGB (Grootschalige Geneeskundige Bijstand, ambulance extension): sent when a mission has more than GGB_MIN_PATIENTS - 1 patients,
+    // it builds the overview of what each patient needs. Not in any mission's requirements, so see neededVehicles (patients).
+    ggb: { label: 'GGB', caption: /\bGGB\b|Geneeskundige\s*Bijstand/i, missing: /Grootschalige\s*Geneeskundige|\bGGB\b/i, extension: true },
     battalion_chief_vehicles: {
       label: 'OvD-B',
       caption: /OVD/i,
@@ -1192,6 +1196,12 @@
       if (need > (needed.ambulances || 0)) needed.ambulances = need;
       const covered = Math.min(patientsWaiting, driving.ambulances || 0);
       if (covered) enRoute.ambulances = covered;
+    }
+
+    // A mission with many patients (more than 4) gets a GGB as well, one is enough: it creates the overview of what each patient needs
+    if (patientsOnPage >= GGB_MIN_PATIENTS && DISPATCH_CATEGORIES.ggb && !(atMission.ggb || 0) && !(driving.ggb || 0)) {
+      needed.ggb = 1;
+      log('Many patients', patientsOnPage, '→ GGB');
     }
 
     return { needed, notOwned, info, enRoute, missed };

@@ -127,5 +127,11 @@
       if (covered) enRoute.ambulances = covered;
     }
 
+    // A mission with many patients (more than 4) gets a GGB as well, one is enough: it creates the overview of what each patient needs
+    if (patientsOnPage >= GGB_MIN_PATIENTS && DISPATCH_CATEGORIES.ggb && !(atMission.ggb || 0) && !(driving.ggb || 0)) {
+      needed.ggb = 1;
+      log('Many patients', patientsOnPage, '→ GGB');
+    }
+
     return { needed, notOwned, info, enRoute, missed };
   }

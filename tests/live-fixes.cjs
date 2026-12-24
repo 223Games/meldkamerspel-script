@@ -156,6 +156,21 @@ w.eval('const GM_getValue=window.GM_getValue,GM_setValue=window.GM_setValue,GM_r
   await new Promise((r) => setTimeout(r, 1500));
   const plainSelected = [...plainWin.querySelectorAll('.vehicle_checkbox:checked')].map((c) => c.value);
 
+  // More than 4 patients: a GGB goes along (once); with 4 patients it does not
+  const ggbPage = (n, id) => new JSDOM(`<a id="mission_help" href="/einsaetze/4"></a><h1 id="missionH1">Ongeval</h1>
+    ${'<div class="mission_patient">Pat <div class="progress patient_progress"></div></div>'.repeat(n)}
+    <table id="mission_vehicle_at_mission"><tbody></tbody></table><table id="mission_vehicle_driving"><tbody></tbody></table>
+    <form id="mission-form"><table><tbody id="vehicle_show_table_body_all">
+      ${[1, 2, 3, 4, 5, 6].map((i) => `<tr class="vehicle_select_table_tr" vehicle_type="Ambulance" data-distance="${i}"><td><input type="checkbox" class="vehicle_checkbox" vehicle_type_id="16" value="${100 + i}"></td></tr>`).join('')}
+      <tr class="vehicle_select_table_tr" vehicle_type="GGB" data-distance="9"><td><input type="checkbox" class="vehicle_checkbox" vehicle_type_id="900" value="199"></td></tr>
+    </tbody></table></form>`, { url: `https://www.meldkamerspel.com/missions/${id}` }).window.document;
+  const ggb5 = ggbPage(5, 301);
+  const ggb4 = ggbPage(4, 302);
+  w.__mks.initDispatchAssistant(ggb5);
+  w.__mks.initDispatchAssistant(ggb4);
+  await new Promise((r) => setTimeout(r, 1500));
+  const ggbOf = (d) => [...d.querySelectorAll('.vehicle_checkbox:checked')].map((c) => c.value).includes('199');
+
   // All-or-nothing: mission needs a TS (free) and a HOvD (owned elsewhere, none free) -> nothing stays ticked, mission skipped
   w.__gm.opt_completeOnly = true;
   const holdWin = new JSDOM(`<a id="mission_help" href="/einsaetze/5"></a><h1 id="missionH1">Grote brand</h1>
@@ -259,6 +274,7 @@ w.eval('const GM_getValue=window.GM_getValue,GM_setValue=window.GM_setValue,GM_r
     brushRecognised: brushSelected.join() === '52' && !/brush/.test(brushText),
     patientAmbulance: ambSelected.join() === '61',
     plainPatientAmbulance: plainSelected.join() === '63',
+    ggbOnManyPatients: ggbOf(ggb5) && !ggbOf(ggb4),
     crewlessTrailerAlarmed: trailerSent === 'sent' && posted.some((p) => p[0] === '93:81,82' || p[0] === '93:82,81'),
     trailerStaysWithoutTractor: trailerNoTractor !== 'sent' && !posted.some((p) => p[0] === '93:81'),
     partialWaterStarted: partialFresh === 'incomplete' && partialStarted === 'sent' && posted.some((p) => p[0] === '94'),
